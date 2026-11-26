@@ -27,6 +27,7 @@ import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AppShell } from '@/components/shell/AppShell'
 import { SECTIONS, sectionById } from '@/content/sections'
+import { spotlight } from '@/content/spotlight'
 import { sectionDomId } from '@/lib/dom'
 import { SECTION_DURATION_MS, SectionStatus } from '@/lib/transition'
 import { NavigationProvider } from '@/providers/NavigationProvider'
@@ -482,5 +483,52 @@ describe('AppShell — the sidebar section buttons', () => {
     await waitForShown('contact')
     expect(navLink('contact', NAV.sidebar)).toHaveAttribute('aria-current', 'page')
     expect(navLink('skills', NAV.sidebar)).not.toHaveAttribute('aria-current')
+  })
+})
+
+describe('AppShell — the spotlight link', () => {
+  /** The shipped content spotlights a project; a test of it needs one. */
+  function shipped() {
+    if (!spotlight) throw new Error('the shipped content spotlights no project')
+    return { ...spotlight, name: `${spotlight.label} (opens in a new tab)` }
+  }
+
+  it('is the last link in the navbar, after the five sections and outside their list', () => {
+    const lit = shipped()
+    renderShell('/')
+
+    const nav = screen.getByRole('navigation', { name: NAV.primary })
+    const links = within(nav).getAllByRole('link')
+    expect(links).toHaveLength(SECTIONS.length + 1)
+    expect(links.at(-1)).toHaveAccessibleName(lit.name)
+    expect(links.at(-1)).toHaveAttribute('href', lit.href)
+    expect(links.at(-1)).toHaveAttribute('target', '_blank')
+
+    // The list a screen reader counts is still the five sections.
+    expect(within(within(nav).getByRole('list')).getAllByRole('listitem')).toHaveLength(
+      SECTIONS.length,
+    )
+  })
+
+  it("is on screen once at desktop: the sidebar's copy of the nav leaves it out", () => {
+    const lit = shipped()
+    renderShell('/')
+
+    const sidebarNav = screen.getByRole('navigation', { name: NAV.sidebar })
+    expect(within(sidebarNav).queryByRole('link', { name: lit.name })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: lit.name })).toHaveLength(1)
+  })
+
+  it('moves to the mobile header below the breakpoint, leaving the tab bar its five', () => {
+    const lit = shipped()
+    setMatchMedia((query) => query.includes('max-width'))
+    renderShell('/')
+
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('link', { name: lit.name })).toHaveAttribute('href', lit.href)
+
+    const tabBar = screen.getByRole('navigation', { name: NAV.primary })
+    expect(within(tabBar).getAllByRole('link')).toHaveLength(SECTIONS.length)
+    expect(screen.getAllByRole('link', { name: lit.name })).toHaveLength(1)
   })
 })

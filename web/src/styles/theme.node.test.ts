@@ -185,3 +185,43 @@ describe('reduced motion (§7)', () => {
     expect(css).toMatch(/transition-duration:\s*0\.01ms\s*!important/)
   })
 })
+
+describe('the spotlight link (`.spotlight`)', () => {
+  it("rings itself in the portrait monogram's own ramp, stop for stop", () => {
+    // The ring is meant to read as the brand mark's gradient, so it is held to
+    // the SVG's: change the monogram's colours and this says to follow.
+    const svg = read('../../public/portrait.svg')
+    const ramp = /<linearGradient id="ramp"[\s\S]*?<\/linearGradient>/.exec(svg)?.[0] ?? ''
+    const stops = [...ramp.matchAll(/offset="([\d.]+)" stop-color="(#[0-9a-f]{6})"/gi)].map(
+      ([, offset, colour]) => {
+        const at = Number(offset)
+        // CSS leaves the two end stops unpositioned, which means the same thing.
+        return at === 0 || at === 1 ? colour.toLowerCase() : `${colour.toLowerCase()} ${Math.round(at * 100)}%`
+      },
+    )
+    expect(stops.length, 'no #ramp stops found in portrait.svg').toBeGreaterThan(1)
+
+    const ring = /linear-gradient\(100deg,\s*([^)]*)\)\s*border-box/.exec(css)?.[1]
+    expect(ring?.split(/,\s*/)).toEqual(stops)
+  })
+
+  it('keeps its colour out of the `--color-*` namespace, so no utility can reach it', () => {
+    // `--color-spotlight` would spell `text-spotlight`, `bg-spotlight` and the
+    // rest, and the colour is meant to have one user.
+    expect(css).not.toMatch(/--color-spotlight/)
+    expect(paletteToken('dark', 'palette-spotlight')).toMatch(/^#[0-9a-f]{6}$/i)
+  })
+
+  it('stops the glint inside the five seconds WCAG 2.2.2 allows without a pause control', () => {
+    const run = /spotlight-glint\s+([\d.]+)s\s+[\w-]+\s+([\d.]+)s\s+(\d+)\s+forwards/.exec(css)
+    expect(run, 'no `spotlight-glint` animation shorthand in theme.css').not.toBeNull()
+
+    const [, duration, delay, passes] = run ?? []
+    expect(Number(delay) + Number(duration) * Number(passes)).toBeLessThanOrEqual(5)
+  })
+
+  it('does not run the glint at all under reduced motion', () => {
+    const reduced = css.slice(css.search(/@media\s*\(prefers-reduced-motion:\s*reduce\)/))
+    expect(reduced).toMatch(/\.spotlight::after\s*\{\s*animation:\s*none;/)
+  })
+})

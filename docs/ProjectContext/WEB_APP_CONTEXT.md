@@ -200,10 +200,13 @@ runtime, and there are zero data round-trips at load.
 `Tag`, `ThemeToggle`. (`ProgressBar` is built and tested but **deliberately unused** — see §13.)
 
 `components/shell/`: `AppShell`, `Sidebar`, `Navbar`, `MobileHeader`, `TabBar`, `SectionLink`, `SectionStage`,
-`Section`.
+`Section`, and `SpotlightLink`: the chrome's one link off the site, to the spotlit project's live site (§7.4).
+`content/spotlight.ts` picks that project: whichever one sets `spotlight` in its JSON, at most one.
 
 `components/articles/`: `ArticleBody` (dispatcher) + `ArticleText`, `ArticleFacts`, `ArticleInfoList`,
-`ArticleSkills`, `ArticleTimeline`, `ArticleContactForm`.
+`ArticleSkills`, `ArticleTimeline`, `ArticleProjects`, `ArticleContactForm`, plus `ProjectParts` — the
+heading, tag row, bullet list, metric list and "Highlights" disclosure that `ArticleTimeline` and
+`ArticleProjects` both draw projects from.
 
 ---
 
@@ -218,7 +221,7 @@ machine reads for forward/back:
 
 | id | path | nav label | layout | articles |
 |---|---|---|---|---|
-| `about` | `/` | About me | stack | text (intro + portrait), facts (4 stats), infoList ("At a glance", 5 rows) |
+| `about` | `/` | About me | stack | text (intro + portrait), facts (4 stats), projects ("Personal project": Taabish Memories, with its live link), infoList ("At a glance", 5 rows) |
 | `experience` | `/experience` | Experience | stack | timeline — Ansys, Amazon, Dalhousie TA, Amdocs, Synopsys |
 | `education` | `/education` | Education | stack | timeline — Dalhousie MACS (4 projects), Thapar BE |
 | `skills` | `/skills` | Skills | stack | skills — 8 groups / 78 entries, years + one of 4 proficiency words per skill |
@@ -228,6 +231,11 @@ Notes that matter when editing:
 
 - **There is no projects section.** Résumé projects nest inside the role that owns them, as
   `TimelineItem.projects`, so each keeps its employer context. The count of five is locked by the plan.
+  The one project with no role or degree to nest under — Taabish Memories, a personal project that
+  started after both degrees — is a `projects` article on About instead: a `StandaloneProject` card with
+  its own role, dates and the site's only outbound project link. `data/README.md` records why. Its live site
+  is also linked from the chrome, as the navbar's last tab (§7.4), which is still not a section: it is a link
+  off the site, so it has no route, no pane and no place in `SECTIONS`.
 - **Experience deliberately precedes Education.** It is what a visitor came for, so it sits directly behind the
   introduction and education reads as the background to it. `sections.test.ts` pins the whole order, because
   three navs and the transition direction all derive from it.
@@ -352,6 +360,19 @@ the same `SECTIONS` array, so either one reflects a click on the other with no s
 768 px there are therefore **two** nav landmarks and below it **one**; `AppShell.test.tsx` asserts the names at
 both widths, and every link query in that file is scoped to a landmark because the names alone are ambiguous.
 
+**The spotlight link and the navbar's two steps.** The navbar's `<nav>` holds the five section links in a
+`<ul>`, then `SpotlightLink`: "✦ Taabish Memories ↗" in its own violet, opening the project's live site in a
+new tab. It sits after the list rather than in it, so a screen reader still counts five sections. The sidebar's
+copy of the nav leaves it out, so desktop shows it once. Below 768 px it moves to a full-width row in
+`MobileHeader`, because six tabs do not fit the tab bar at 320 px; the tab bar keeps its five.
+The navbar row is a size container (`@container`), and the pill gives way in two steps measured in Chrome: below
+a 53 rem row the section labels become `sr-only`, leaving their icons, and below 31 rem the spotlight drops to
+its short label ("Taabish"). That is a 1152 px and an 800 px window beside the full sidebar, and 992 px for the
+labels beside the shrunk one. A container query rather than a breakpoint, because the row's width depends on
+the sidebar as much as on the window. It also fixed an older bug: from 768 to about 950 px the labelled pill was
+wider than its column and spilled left over the sidebar. `Navbar.tsx` holds the measured widths; re-measure if a
+label changes length.
+
 `shell-viewport` uses `100vh` then `100svh` — **not** `100dvh`: iOS reports `100vh` as the large viewport, so
 the shell would be cropped until scrolled, and `dvh` tracks the address bar and would resize the layout
 mid-scroll.
@@ -416,7 +437,8 @@ load-bearing: get it wrong and you append a second conflicting tag rather than u
 
 A project's collapsed bullets open themselves as the row reaches the part of the screen a visitor is reading.
 `lib/reveal.ts` owns it; `ArticleTimeline`'s `ProjectRow` hands its `<li>` to `useScrollReveal` and passes the
-result to `<Collapsible>` as `open` / `onOpenChange`. The click still works and still wins.
+result to `<Collapsible>` as `open` / `onOpenChange`. The click still works and still wins. `ArticleProjects`
+does the same with its whole card, whose last child is the disclosure — the geometry the hook assumes.
 
 **The invariant: no row ever changes height at or above the line the visitor is reading.** Everything else
 follows from it. It is not a preference — a panel collapsing above the fold shortens the page above the eye and
@@ -526,6 +548,14 @@ All of it lives in `src/styles/theme.css` — Tailwind v4 has no JS config file 
   `border-accent/40`) and is not a control, but its words stay `text-text` — accent-coloured words on a static
   line are what would read as a link. The section buttons beneath it invert that: transparent fill,
   `border-control`, and accent only once active.
+- **One exception, kept to one element:** the spotlight link (`.spotlight` in `theme.css`) has a violet of its
+  own, `--palette-spotlight` (`#E3B0F7` dark, 9.90:1 on card; `#8228AD` light, 7.35:1). It is the one chrome
+  link that leaves the site, and cyan would have made it read as a sixth section. It is matched to the other
+  accents' contrast so it is no louder, and has a hairline ring in the portrait monogram's own gradient (a test
+  holds it to `public/portrait.svg`). Its glint crosses twice and stops at 4.2 s, inside WCAG 2.2.2's five
+  seconds, and never runs under reduced motion. Deliberately **not** a `--color-*` token, so no `text-…` or
+  `bg-…` utility can reach it; its tints are measured hex rather than `color-mix()`, whose build fallback would
+  paint the label its own colour.
 - **`border` vs `control`:** `border-control` (≥3:1 in both themes, WCAG 1.4.11) for anything meant to read as
   a card or a control; plain `border` only for a rule between things already delineated. The one documented
   exception is the section pane, which is large enough for its fill step to read on its own.
@@ -537,7 +567,7 @@ All of it lives in `src/styles/theme.css` — Tailwind v4 has no JS config file 
 - **Every `<ul>`/`<ol>` in this codebase carries `role="list"`.** Tailwind's preflight sets `list-style: none`,
   and WebKit then drops the list semantics so VoiceOver stops announcing "list, 7 items". The reasoning is
   recorded once at the top of `theme.css`'s base layer rather than repeated at eleven call sites. The one
-  exception is `BulletList` in `ArticleTimeline`, which sets `list-disc` and therefore needs nothing.
+  exception is `BulletList` in `articles/ProjectParts.tsx`, which sets `list-disc` and therefore needs nothing.
 
 Timings are declared once in `lib/transition.ts` and mirrored as `--duration-section` / `--duration-fade`, with
 a test asserting they match — the reference template this design came from had JS saying 950/750 ms while its
@@ -555,6 +585,7 @@ type Article =
   | { kind: 'facts';       id; title?; items: Fact[] }
   | { kind: 'timeline';    id; title?; items: TimelineItem[]; sort? }
   | { kind: 'skills';      id; title?; groups: SkillGroup[] }
+  | { kind: 'projects';    id; title?; items: StandaloneProject[] }
   | { kind: 'infoList';    id; title?; items: InfoItem[] }
   | { kind: 'contactForm'; id; title? }
 ```
@@ -628,22 +659,23 @@ by anything else.
 
 ## 11. Testing
 
-540 tests in 29 files, co-located beside the code they cover (3 of them skip while the contact form is off —
+605 tests in 35 files, co-located beside the code they cover (3 of them skip while the contact form is off —
 §7.5). Rough distribution:
 
 | Area | Tests | What is actually pinned |
 |---|---|---|
 | `lib/` machines (`contactForm` 34, `dates` 30, `reveal` 29, `contact` 27, `richtext` 19, `transition` 19, `head` 7, `clipboard` 5) | 170 | reducer transitions, reference equality, validation, month arithmetic, token parsing, tag upserts, the reveal band's geometry and which reflows it refuses, the two clipboard failures staying distinguishable |
-| `components/articles/` (7 files) | 155 | rendering per article kind, timeline ordering + disclosure, form a11y wiring and every failure path, the copyable row |
+| `components/articles/` (8 files) | 173 | rendering per article kind, timeline ordering + disclosure, the project card's link and screenshot slot, form a11y wiring and every failure path, the copyable row |
 | `components/ui/` (9 files) | 138 | naming rules, variants, controlled vs uncontrolled disclosure, the `className`-vs-Tailwind-order trap, that a copy never claims more than it did |
-| `content/sections.test.ts` | 25 | the registry's own invariants — id pattern, exactly one `/`, path uniqueness |
-| `components/shell/` (`AppShell` 19, `SectionStage` 4) | 23 | shell branch per breakpoint, unique landmark names, the sidebar↔navbar link, stage wiring |
-| `styles/theme.node.test.ts` | 17 | **cross-file drift**: CSS timings vs TS constants, `@theme static`, z-index order, both palettes having the same variables, `theme-color` vs palette, absolute URLs vs `SITE_ORIGIN`, that the preloaded font file exists |
+| `content/` (`sections` 25, `parse` 18, `profile.node` 7, `spotlight` 5, `about.node` 3) | 58 | the registry's own invariants (id pattern, exactly one `/`, path uniqueness), the parser's refusals for project links, screenshots and spotlight labels, at most one spotlight, the screenshot slot on disk |
+| `components/shell/` (`AppShell` 22, `SpotlightLink` 7, `SectionStage` 4) | 33 | shell branch per breakpoint, unique landmark names, the sidebar↔navbar link, where the spotlight link sits at each width and what it is called, stage wiring |
+| `styles/theme.node.test.ts` | 21 | **cross-file drift**: CSS timings vs TS constants, `@theme static`, z-index order, both palettes having the same variables, `theme-color` vs palette, absolute URLs vs `SITE_ORIGIN`, that the preloaded font file exists, the spotlight ring vs the monogram's gradient and its glint ending inside 5 s |
 | `providers/ToastProvider.test.tsx` | 12 | the region outliving its messages, replacement rather than stacking, each message getting the full reading time |
 
-**The thinnest area is `shell/`.** Only `AppShell` and `SectionStage` have their own test files; `Sidebar`,
-`Navbar`, `TabBar`, `MobileHeader`, `SectionLink` and `Section` are covered only as far as rendering
-`AppShell` reaches them. The transition *machine* is exhaustively tested (19 cases) but the
+**The thinnest area is `shell/`.** Only `AppShell`, `SectionStage` and `SpotlightLink` have their own test
+files; `Sidebar`, `Navbar`, `TabBar`, `MobileHeader`, `SectionLink` and `Section` are covered only as far as
+rendering `AppShell` reaches them. The navbar's two container-query steps are CSS, which jsdom does not apply,
+so they were measured in Chrome rather than tested. The transition *machine* is exhaustively tested (19 cases) but the
 provider's scheduling — the double-rAF, the tagged settle timers, the mid-flight A→B→A case — is not covered by
 a rendered test. That is the gap to close first if this area regresses.
 
@@ -785,6 +817,11 @@ where a row counts as gone — the pin expiring, not a collapse. Keep them whole
 arithmetic prints them verbatim) and keep `openAt` well clear of 100, or the hold zone that stops a pushed-down
 row folding back disappears. Three tests in `reveal.test.tsx` state the numbers on purpose, so retuning is a
 deliberate edit rather than drift.
+
+**Change or drop the spotlight link:** edit `spotlight` (`label`, `shortLabel`) on the project in
+`data/about.json`, or delete the key and the chrome renders nothing. The short label must be the label's
+first word or words. A different length moves where the navbar gives way, so re-measure the two widths in
+`Navbar.tsx`.
 
 **Make an `infoList` row copyable:** `copyable: true` on the item in `content/*.ts`. The button, both its
 strings and the toast follow from the row's `label` (§7.8); nothing in `components/` needs editing. A row whose

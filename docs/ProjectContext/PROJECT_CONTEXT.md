@@ -35,7 +35,11 @@ discovery/creation), in two phases:
 *As delivered:* five sections — About, Experience, Education, Skills, Contact, in that nav order — each on its
 own route, all five permanently mounted in one stage and cross-faded. **There is no separate projects section**: the three
 deep-dives nest inside the Ansys/Amazon roles that own them, as collapsible project entries in the experience
-timeline, so each keeps its employer context. Contact is a working form, not just links. See
+timeline, so each keeps its employer context. The one exception is a personal project with no role or degree to
+nest under, Taabish Memories, which is featured on About with a link to its live site. That site is also one
+click from every page: a violet tab after "Contact me" in the navbar (a row in the mobile header), which is a
+link off the site, not a sixth section. Contact is a working form,
+not just links. See
 [`WEB_APP_CONTEXT.md`](./WEB_APP_CONTEXT.md) §6–§7.
 
 **Phase 2 — a RAG chat window (design comes later, do not design it now).** A chat surface embedded in

@@ -24,7 +24,7 @@ import {
 import { compareYearMonth } from '@/lib/dates'
 import { ICONS } from '@/lib/icons'
 import { stripRichText } from '@/lib/richtext'
-import type { Article, ProjectItem, TimelineItem } from '@/types/content'
+import type { Article, ProjectItem, StandaloneProject, TimelineItem } from '@/types/content'
 
 const ARTICLES: Article[] = SECTIONS.flatMap((section) => section.articles)
 
@@ -32,7 +32,20 @@ const TIMELINE_ITEMS: TimelineItem[] = ARTICLES.flatMap((article) =>
   article.kind === 'timeline' ? article.items : [],
 )
 
-const PROJECTS: ProjectItem[] = TIMELINE_ITEMS.flatMap((item) => item.projects ?? [])
+/** Projects with no timeline entry to nest under (the `projects` article). */
+const STANDALONE_PROJECTS: StandaloneProject[] = ARTICLES.flatMap((article) =>
+  article.kind === 'projects' ? article.items : [],
+)
+
+/**
+ * Every project on the site, nested or not. A standalone one is a `ProjectItem`
+ * too, so the same invariants hold for both — and its id shares the one DOM
+ * namespace with everything else.
+ */
+const PROJECTS: ProjectItem[] = [
+  ...TIMELINE_ITEMS.flatMap((item) => item.projects ?? []),
+  ...STANDALONE_PROJECTS,
+]
 
 /** Returns the values that appear more than once, so a failure names the culprit. */
 function duplicates(values: string[]): string[] {
@@ -274,6 +287,9 @@ describe('articles', () => {
           break
         case 'skills':
           expect(article.groups.length, article.id).toBeGreaterThan(0)
+          break
+        case 'projects':
+          expect(article.items.length, article.id).toBeGreaterThan(0)
           break
         case 'contactForm':
           break

@@ -200,6 +200,80 @@ export interface TimelineItem {
   bullets?: string[]
 }
 
+/** Where a standalone project's live site is, and what the button says. */
+export interface ProjectLink {
+  /** Absolute `https://` URL. Always opens in a new tab. */
+  href: string
+  /** The visible words on the button, e.g. "Visit live site". */
+  label: string
+  /** One line beside the button, e.g. why the site may be unreachable. */
+  note?: string
+}
+
+/**
+ * Puts a standalone project's live site in the site chrome: a link of its own
+ * colour after the five section links (the navbar pill above `md`, a row in the
+ * mobile header below it). At most one project on the site may set it.
+ */
+export interface ProjectSpotlight {
+  /** The visible words, e.g. "Taabish Memories". */
+  label: string
+  /**
+   * What stays visible when the navbar is too narrow for `label`, e.g.
+   * "Taabish". It must be the first word or words of `label`: the rest is kept
+   * as screen-reader text, so the link's name is still the whole label and the
+   * visible part is always where that name starts (WCAG 2.5.3).
+   */
+  shortLabel: string
+}
+
+/** The spotlit project as the shell renders it. */
+export interface Spotlight extends ProjectSpotlight {
+  /** The project's own `link.href`, so the live URL is written down once. */
+  href: string
+}
+
+/** A screenshot for a standalone project's preview frame. */
+export interface ProjectImage {
+  /** Root-relative path into `web/public`, e.g. "/projects/x-cover.webp". */
+  src: string
+  /** Required, and non-empty: a screenshot is content, not decoration. */
+  alt: string
+}
+
+/**
+ * A project that stands on its own: no role paid for it and no degree it came
+ * out of, so there is nothing in the timeline to nest it under.
+ *
+ * It is a `ProjectItem` plus the two things a nested project inherits from its
+ * parent card, since there is no parent: who did the work (`role`, where a role
+ * card shows the employer) and when (`dates`). It also carries what no nested
+ * project has, because none of them can be opened: a `link` to the running
+ * thing.
+ */
+export interface StandaloneProject extends ProjectItem {
+  /** Plain text, e.g. "Solo project: design, frontend, …". */
+  role: string
+  /** A null `end` renders as "Present". */
+  dates: DateRange
+  link: ProjectLink
+  /** Also link to `link.href` from the site chrome. */
+  spotlight?: ProjectSpotlight
+  /** Plain text. What to try once there. */
+  hint?: string
+  /**
+   * Plain text, and deliberately never a link: e.g. "Private repo, walkthrough
+   * on request".
+   */
+  source?: string
+  /**
+   * The screenshot in the preview frame. Null until a real one exists: the frame
+   * then draws a neutral placeholder rather than pointing at a missing file,
+   * which CloudFront would answer with a 200 `text/html` page.
+   */
+  image: ProjectImage | null
+}
+
 /**
  * The article union. `kind` is the discriminant `ArticleBody` switches on, so
  * each component's props are exact and a typo in `kind` fails the build.
@@ -215,6 +289,7 @@ export type Article =
       sort?: 'asc' | 'desc'
     }
   | { kind: 'skills'; id: string; title?: string; groups: SkillGroup[] }
+  | { kind: 'projects'; id: string; title?: string; items: StandaloneProject[] }
   | { kind: 'infoList'; id: string; title?: string; items: InfoItem[] }
   | { kind: 'contactForm'; id: string; title?: string }
 

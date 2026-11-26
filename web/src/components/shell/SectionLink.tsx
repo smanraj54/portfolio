@@ -33,6 +33,13 @@ export interface SectionLinkProps {
    * carries no name.
    */
   iconOnly?: boolean
+  /**
+   * Extra classes for the visible label. The navbar passes a container query
+   * that turns the words into screen-reader text when its bar is too narrow for
+   * them, leaving the icon on screen; the link's name stays the words either
+   * way, which is why this is not `iconOnly`.
+   */
+  labelClassName?: string
   className?: string
 }
 
@@ -41,7 +48,9 @@ export interface SectionLinkProps {
  * fourth layout is an entry rather than another branch to read past.
  */
 const LAYOUT = {
-  inline: 'gap-2 px-3 py-2 text-sm',
+  // `min-h-9` keeps the tab 36px tall when the navbar hides its label: the icon
+  // alone is only 16px, and the pill would otherwise shrink around it.
+  inline: 'min-h-9 gap-2 px-3 py-2 text-sm',
   // Fills its share of the tab bar and clears the 44px touch target.
   // `min-w-0` so the label below can actually truncate: a flex item's automatic
   // minimum size is its content, which would otherwise push the row wider than
@@ -61,6 +70,7 @@ export function SectionLink({
   section,
   layout = 'inline',
   iconOnly = false,
+  labelClassName,
   className,
 }: SectionLinkProps) {
   const { active, transitioning } = useSectionNavigation()
@@ -109,7 +119,9 @@ export function SectionLink({
         breaking the bar's height or spilling out of it.
       */}
       {squashed ? null : (
-        <span className={layout === 'stacked' ? 'max-w-full truncate' : undefined}>
+        <span
+          className={clsx(layout === 'stacked' && 'max-w-full truncate', labelClassName) || undefined}
+        >
           {section.navLabel}
         </span>
       )}

@@ -35,10 +35,14 @@ import type {
   Location,
   Proficiency,
   Profile,
+  ProjectImage,
   ProjectItem,
+  ProjectLink,
+  ProjectSpotlight,
   Skill,
   SkillGroup,
   SocialLink,
+  StandaloneProject,
   TimelineItem,
   YearMonth,
 } from '@/types/content'
@@ -237,6 +241,107 @@ function timelineItem(value: unknown, path: string): TimelineItem {
 /** Roles or degrees, newest first by authoring convention. */
 export function parseTimelineItems(value: unknown, path: string): TimelineItem[] {
   return filledList(value, path, timelineItem)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Standalone projects                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The live link is the reason a standalone project gets a card at all, so it
+ * has to be somewhere a browser can actually go from a new tab: an absolute
+ * `https://` URL. A relative path would resolve against this site and land on
+ * CloudFront's soft-404 rewrite, and `http://` would be upgraded or warned
+ * about. `new URL` rather than a prefix test, so "https://" with nothing after
+ * it fails here too.
+ */
+function projectLink(value: unknown, path: string): ProjectLink {
+  const raw = record(value, path)
+  const href = text(raw.href, `${path}.href`)
+
+  let protocol: string | null = null
+  try {
+    protocol = new URL(href).protocol
+  } catch {
+    // Unparseable — reported by the check below, with the field's path.
+  }
+  if (protocol !== 'https:') fail(`${path}.href`, 'an absolute https:// URL', href)
+
+  const link: ProjectLink = { href, label: text(raw.label, `${path}.label`) }
+  if (raw.note !== undefined) link.note = text(raw.note, `${path}.note`)
+
+  return link
+}
+
+/**
+ * Null is meaningful, exactly as `resumeUrl` is: no screenshot exists yet, so
+ * the preview frame draws its placeholder instead of an <img> pointing at a
+ * file that is not there.
+ *
+ * A source must be a root-relative path into `web/public`. That is what keeps
+ * the bytes on this site's own origin, and it rules out hot-linking another
+ * site's images by construction: `https://…` and protocol-relative `//…` both
+ * fail here.
+ */
+function projectImage(value: unknown, path: string): ProjectImage | null {
+  if (value === null) return null
+  // Its own message rather than record()'s, so a missing key says null is allowed.
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    fail(path, 'null, or an object with `src` and `alt`', value)
+  }
+
+  const raw = record(value, path)
+  const src = text(raw.src, `${path}.src`)
+  if (!src.startsWith('/') || src.startsWith('//')) {
+    fail(`${path}.src`, 'a root-relative path into web/public, like "/projects/name.webp"', src)
+  }
+
+  return { src, alt: text(raw.alt, `${path}.alt`) }
+}
+
+/**
+ * When the navbar is narrow it shows only `shortLabel` and keeps the rest of
+ * `label` as screen-reader text, so the link's name never changes. That only
+ * works if the short form is how the label starts, ending at a word break:
+ * "Taabish" for "Taabish Memories". A short form from anywhere else ("Visit",
+ * "Memories") would put words on screen that the link's name does not start
+ * with, which is what WCAG 2.5.3 forbids, and "Taab" would cut a word in half.
+ */
+function projectSpotlight(value: unknown, path: string): ProjectSpotlight {
+  const raw = record(value, path)
+  const label = text(raw.label, `${path}.label`)
+  const shortLabel = text(raw.shortLabel, `${path}.shortLabel`)
+
+  if (shortLabel !== label && !label.startsWith(`${shortLabel} `)) {
+    fail(`${path}.shortLabel`, `the first word or words of .label ("${label}")`, shortLabel)
+  }
+
+  return { label, shortLabel }
+}
+
+function standaloneProject(value: unknown, path: string): StandaloneProject {
+  const raw = record(value, path)
+
+  const project: StandaloneProject = {
+    ...projectItem(raw, path),
+    role: text(raw.role, `${path}.role`),
+    dates: dateRange(raw.dates, `${path}.dates`),
+    link: projectLink(raw.link, `${path}.link`),
+    image: projectImage(raw.image, `${path}.image`),
+  }
+
+  if (raw.spotlight !== undefined) {
+    project.spotlight = projectSpotlight(raw.spotlight, `${path}.spotlight`)
+  }
+  if (raw.hint !== undefined) project.hint = text(raw.hint, `${path}.hint`)
+  if (raw.source !== undefined) project.source = text(raw.source, `${path}.source`)
+
+  return project
+}
+
+/** Projects with no role or degree to nest under, in the order authored. */
+export function parseStandaloneProjects(value: unknown, path: string): StandaloneProject[] {
+  return filledList(value, path, standaloneProject)
 }
 
 /* -------------------------------------------------------------------------- */

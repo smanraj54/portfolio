@@ -155,6 +155,10 @@
   --color-accent: var(--palette-accent);
   --color-accent-hover: var(--palette-accent-hover);
   --color-data: var(--palette-data);
+  /* The spotlight link's violet is deliberately absent from this list. A
+     `--color-*` token is what spells `text-…` / `bg-…` utilities, and that
+     colour is meant to have exactly one user, so only the `.spotlight` rules
+     further down can reach it: they read `--palette-spotlight*` directly. */
 
   --color-page: var(--palette-page);
   --color-card: var(--palette-card);
@@ -207,6 +211,8 @@
      dark  data    #F0B95A → 10.98 on page,  9.87 on card   (AAA body text)
      light accent  #155E75 →  6.39 on page,  7.27 on card   (AA  body text)
      light data    #7A4F06 →  6.27 on page,  7.12 on card   (AA  body text)
+     dark  spotlight #E3B0F7 → 11.01 on page, 9.90 on card  (AAA body text)
+     light spotlight #8228AD →  6.47 on page, 7.35 on card  (AA  body text)
    Hex, not oklch: these exact values are the ones the ratios were measured
    against, so there is no conversion drift between spec and stylesheet.
    Derived one-off shades use color-mix(in oklab, …) at the point of use
@@ -217,6 +223,10 @@
   --palette-accent: #6fd3e7;
   --palette-accent-hover: #8fe0f0; /* 11.80 on card */
   --palette-data: #f0b95a;
+  --palette-spotlight: #e3b0f7;
+  --palette-spotlight-fill: #2a262b; /* label 8.38 on it */
+  --palette-spotlight-fill-hover: #342e37; /* label 7.42 on it */
+  --palette-spotlight-glint: #e3b0f74d; /* the label colour at 30% */
 
   --palette-page: #0c0c0c;
   --palette-card: #191919;
@@ -239,6 +249,10 @@
   --palette-accent: #155e75;
   --palette-accent-hover: #0e4a5c; /* 9.76 on card */
   --palette-data: #7a4f06;
+  --palette-spotlight: #8228ad;
+  --palette-spotlight-fill: #f2eaf8; /* label 6.27 on it */
+  --palette-spotlight-fill-hover: #ebdef4; /* label 5.70 on it */
+  --palette-spotlight-glint: #8228ad33; /* the label colour at 20% */
 
   --palette-page: #edf1f3;
   --palette-card: #ffffff;
@@ -276,8 +290,8 @@
    and costs nothing there.
 
    It is the missing marker that triggers this, not the tag, so a list that puts
-   its markers back needs nothing: `BulletList` in ArticleTimeline sets
-   `list-disc` and is the one list here without the attribute.
+   its markers back needs nothing: `BulletList` in articles/ProjectParts.tsx
+   sets `list-disc` and is the one list here without the attribute.
 
    This is recorded here, once, because `list-style: none` is where the problem
    starts; the `role="list"` attributes at the call sites are deliberately left
@@ -504,6 +518,105 @@
 }
 
 /* ---------------------------------------------------------------------------
+   The spotlight link (components/shell/SpotlightLink.tsx): the navbar's last
+   tab, and a row in the mobile header. The only place the third colour shows.
+
+   Why a third colour, when §4.1 splits the work between two: this is the one
+   link in the chrome that leaves the site, and it was asked to stand apart
+   from the five sections it sits beside. Cyan would make it read as a sixth
+   section; amber means time and figures and is never clickable. So it gets a
+   hue of its own: the violet from the middle of the portrait monogram's ramp,
+   held at the other two accents' contrast (9.90 and 7.35 on card, against
+   10.17 / 9.87 and 7.27 / 7.12), so it is exactly as legible as they are and
+   no louder. It is kept to this one element on purpose: the day a second
+   thing wears it, it stops marking either.
+
+   Its label also clears AA on its own tint, which is what it actually sits
+   on (figures beside the palette values). The tints are hex rather than a
+   `color-mix()` of the label colour into the card, though they are exactly
+   that mix in oklab at 10% and 16%: the build gives every `color-mix()` a
+   fallback of its first colour, and a fill of the label's own colour would
+   leave the words invisible in any browser old enough to use it.
+
+   The ring is the monogram's own gradient, stop for stop (public/portrait.svg,
+   `#ramp`; theme.node.test.ts holds the two together). It sits in a
+   transparent 1px border: the tint is painted over the padding box only, and
+   the ramp under the whole border box shows through where the border is. The
+   ring is decoration, not the control's boundary: the coloured words are what
+   say this is a link, so WCAG 1.4.11 does not bind it.
+
+   The glint crosses twice, starting a second after load, and stops for good
+   at 4.2s, inside the five seconds after which WCAG 2.2.2 would owe the
+   visitor a way to pause it. It runs behind the words (z-index -1 inside the
+   `isolate`d link) so the text never blurs, `forwards` parks it past the right
+   edge where `overflow: hidden` hides it, and under reduced motion it does not
+   run at all. Both chrome copies are mounted once per page load and survive
+   every section change, so it plays once per visit, not once per click.
+--------------------------------------------------------------------------- */
+/* Registered so the hover tint can transition: an unregistered custom property
+   is a string, and strings swap rather than fade. */
+@property --spotlight-fill {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@keyframes spotlight-glint {
+  from {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(100%);
+  }
+}
+
+@layer components {
+  .spotlight {
+    --spotlight-fill: var(--palette-spotlight-fill);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid transparent;
+    color: var(--palette-spotlight);
+    background:
+      linear-gradient(var(--spotlight-fill), var(--spotlight-fill)) padding-box,
+      linear-gradient(100deg, #22d3ee, #7c5cff 42%, #c64be8 72%, #ff4d7e) border-box;
+    transition: --spotlight-fill var(--duration-fade);
+  }
+
+  /* Hover only where hovering exists, as Tailwind's own `hover:` does: on a
+     touch screen a tap would otherwise leave the tint stuck on. */
+  @media (hover: hover) {
+    .spotlight:hover {
+      --spotlight-fill: var(--palette-spotlight-fill-hover);
+    }
+  }
+
+  .spotlight::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      100deg,
+      transparent 25%,
+      var(--palette-spotlight-glint) 50%,
+      transparent 75%
+    );
+    /* The resting state is the hidden one, so the second of delay before the
+       first pass shows nothing. */
+    opacity: 0;
+    /* `ease-in-out`, not the site's `--ease-section`: that curve is built to
+       arrive, so it would throw the band across in the first quarter of each
+       pass and leave it idling off the edge for the rest. */
+    animation: spotlight-glint 1.6s ease-in-out 1s 2 forwards;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Reduced motion — §5.2 rule 4. Collapses every transition to instant.
    The state machine also skips its timers; this covers CSS-only motion.
 --------------------------------------------------------------------------- */
@@ -515,5 +628,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* The rule above would still flash the glint for one 0.01ms frame. It is
+     decoration with nothing to report, so it simply does not start. */
+  .spotlight::after {
+    animation: none;
   }
 }

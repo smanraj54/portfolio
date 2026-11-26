@@ -10,6 +10,7 @@
  * two social marks are hand-authored below from simple-icons paths (CC0-1.0).
  */
 import {
+  ArrowUpRight,
   Award,
   BookOpen,
   Briefcase,
@@ -116,6 +117,9 @@ export const ICONS = {
   chevronDown: ChevronDown,
   chevronRight: ChevronRight,
   external: ExternalLink,
+  // The lighter "leaves this site" cue, for a link that already leads with an
+  // icon of its own, where the boxed `external` glyph would read as a second one.
+  arrowUpRight: ArrowUpRight,
   send: Send,
   copy: Copy,
   check: Check,

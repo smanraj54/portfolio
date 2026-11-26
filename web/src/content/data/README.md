@@ -151,7 +151,9 @@ collide them, and would also throw away the ordering described above.
   living in a section of their own, because the site has exactly five sections
   and none of them is "Projects". They are self-directed work from the Dalhousie
   years, so the degree is the honest parent: it keeps them separate from the
-  employer work without inventing a sixth section.
+  employer work without inventing a sixth section. A personal project from
+  after the degrees has no parent here, which is why Taabish Memories lives in
+  `about.json` instead (see "The personal project" below).
 - `edu-thapar` has no `projects` and no `bullets`, which is supported — it
   renders from `summary` and `tags`. The résumé gives that degree a title, a
   school and dates and nothing else, so the summary says only that plus the one
@@ -207,8 +209,8 @@ renamed `aws` because the id is a React key.
 
 ## about.json
 
-Three articles' worth of copy: the intro prose, the stat callouts, the
-at-a-glance rows.
+Four articles' worth of copy: the intro prose, the stat callouts, the personal
+project, the at-a-glance rows.
 
 **Two rows say `"computed"` instead of a `value`.** That means the code supplies
 the string, because stating it here would be wrong or duplicated. A row carries
@@ -243,6 +245,83 @@ cannot read these files.
     down in an interview.
 - The intro has no title, because the section heading already introduces it and
   a title would be the same words twice.
+
+### The personal project: `projectsTitle`, `projects`
+
+Taabish Memories is the one project with no timeline entry to hang off. No
+employer paid for it, so it cannot nest in a role. It is not from the Dalhousie
+years, which is the only reason the GitHub projects sit under the master's. An
+"Independent" role would also need an open-ended date, and `sections.test.ts`
+allows one across every timeline; Ansys has it. So it renders on About as a
+`projects` article: after the stat cards, which stay beside the intro they back,
+and before "At a glance". It is also the only project on the site a visitor can
+open, which is what earns it a place on the landing page.
+
+An entry is a project in the usual shape (`id`, `name`, `framing`, `tags`,
+`bullets`, optional `metrics`) plus what a role card would otherwise supply:
+
+| Field    | Notes                                                                    |
+| -------- | ------------------------------------------------------------------------ |
+| `role`   | Plain text, where a role card shows the employer.                        |
+| `dates`  | As on a role. `end: null` renders "Present".                             |
+| `link`   | `href` must be an absolute `https://` URL; the parser refuses anything else. `label` is the button's text, `note` sits beside it. |
+| `spotlight` | Optional. `{ "label", "shortLabel" }`. Also links to `link.href` from the site chrome. See below. |
+| `hint`   | Optional. What to try once there.                                        |
+| `source` | Optional. Words, never a link.                                           |
+| `image`  | `null`, or `{ "src", "alt" }`. See below.                                |
+
+**The screenshot slot.** `image` is `null` until a real screenshot exists, and
+the card's preview frame draws a neutral placeholder meanwhile (desktop only; on
+a phone a placeholder would be filler). To add one:
+
+1. Save it as `web/public/projects/<id>-cover.webp`; for this project,
+   `taabish-memories-cover.webp`. The frame is 16:10 and crops from the top, so a
+   1600×1000 capture fits exactly.
+2. Set `"image": { "src": "/projects/taabish-memories-cover.webp", "alt": "…" }`,
+   with alt text describing what the capture shows.
+
+`content/about.node.test.ts` holds the two together. A set `image` must point at
+a file that ships, since a typo would be answered with CloudFront's `index.html`
+and render as a broken image. And a file sitting in the slot while `image` is
+still `null` fails with the edit to make. The parser accepts only a
+root-relative `src`, so the frame can never hot-link an image from elsewhere.
+
+**The spotlight.** Setting `spotlight` puts the project's live site in the
+chrome as well as on this card: the last tab in the navbar, straight after
+"Contact me", and a row under the name in the mobile header (the tab bar has no
+room for a sixth tab at 320px). It has its own violet and a ring in the
+monogram's gradient; `theme.css` explains why that third colour exists and keeps
+it to this one link. It opens `link.href`, so the URL is still written once.
+
+- `label` is what the tab says. `shortLabel` is what is left when the navbar is
+  too narrow for it (below a ~800px window beside the full sidebar). It must be
+  the label's first word or words, `"Taabish"` for `"Taabish Memories"`,
+  because the rest stays as screen-reader text and the visible words have to be
+  where the link's name starts. The parser refuses anything else.
+- At most one project on the whole site may set it; a second fails the build
+  with both ids (`content/spotlight.ts`).
+- The label is public on every page, so the rules below apply to it as much as to
+  the card: it names the project, never anyone's relationship to anyone.
+- A longer label changes where the navbar gives way: re-measure the widths in
+  `components/shell/Navbar.tsx`.
+
+**Rules for this copy,** from the project's brief:
+
+- Link to `https://taabish.manrajsingh.ca` and nothing else: no repository link
+  (the repo is private, hence the `source` wording) and no address behind the
+  site.
+- No photos from the site, and none of the personal details the brief rules
+  out: no family names or relationships, no ages or birth dates, no email
+  addresses.
+- Never ask a visitor to sign in. The signed-out view is the demo; accounts are
+  for family.
+- Faces are *detected*. Matching them to known people is turned off, so no copy
+  may claim face recognition. Nothing claims open source, or quotes traffic,
+  uptime or user numbers.
+- `metrics` quote the brief's own figures at its own precision (`160+`).
+- No per-project accent colour on the card: the site's two accents have fixed
+  jobs (§4.1). The chrome link's violet is the one exception, and it is the
+  monogram's colour, not the Taabish site's.
 
 ## contact.json
 

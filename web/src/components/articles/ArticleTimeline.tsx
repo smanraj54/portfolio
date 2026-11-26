@@ -42,15 +42,19 @@
  * and decorative, so a card that grows never shifts the text beside it and the
  * accessibility tree never hears about the decoration.
  */
-import clsx from 'clsx'
-import { Collapsible } from '@/components/ui/Collapsible'
+import {
+  BulletList,
+  Heading,
+  MetricList,
+  ProjectHighlights,
+  TagList,
+} from '@/components/articles/ProjectParts'
 import { DateBadge } from '@/components/ui/DateBadge'
-import { Tag } from '@/components/ui/Tag'
 import { byNewestFirst, byOldestFirst, nowYearMonth } from '@/lib/dates'
 import { Icon } from '@/lib/icons'
 import { useScrollReveal } from '@/lib/reveal'
 import { RichText } from '@/lib/richtext'
-import type { ReactNode } from 'react'
+import type { HeadingLevel } from '@/components/articles/ProjectParts'
 import type {
   ArticleOf,
   ProjectItem,
@@ -62,130 +66,11 @@ export interface ArticleTimelineProps {
   article: ArticleOf<'timeline'>
 }
 
-type HeadingLevel = 2 | 3 | 4
-
-const HEADING_TAGS = {
-  2: 'h2',
-  3: 'h3',
-  4: 'h4',
-} as const satisfies Record<HeadingLevel, string>
-
-/**
- * A heading whose level is a value rather than a literal.
- *
- * The level has to be derived, not fixed. The section pane owns the page's
- * <h1>, and this article's own `title` owns the <h2> — but both real timeline
- * articles omit that title, because "My experience" is already the section
- * heading and repeating it would be the same words twice. A hardcoded <h3>
- * would then leave the h2 slot empty and skip a level for everyone navigating
- * by heading, so the entries take the h2 themselves when it is free.
+/*
+ * The heading, tag row, bullet list, metric list and "Highlights" disclosure
+ * are shared with <ArticleProjects> and live in ./ProjectParts, so a project
+ * reads the same whether it is nested in a role or standing on its own card.
  */
-function Heading({
-  level,
-  className,
-  children,
-}: {
-  level: HeadingLevel
-  className?: string
-  children: ReactNode
-}) {
-  const HeadingTag = HEADING_TAGS[level]
-  return <HeadingTag className={className}>{children}</HeadingTag>
-}
-
-/**
- * The chip row for `tags`.
- *
- * Named generically on purpose: the same field carries technologies on a role
- * and coursework on a degree, so anything more specific would be a lie in one
- * of the two sections. It is named at all because an unlabelled list of mono
- * jargon is announced as a bare run of six list items with no clue what they
- * have in common.
- */
-function TagList({ tags }: { tags: string[] }) {
-  return (
-    <ul role="list" aria-label="Tags" className="mt-3 flex flex-wrap gap-1.5">
-      {tags.map((tag) => (
-        <li key={tag}>
-          <Tag>{tag}</Tag>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/** Résumé bullets, at either level. RichText each, per the content contract. */
-function BulletList({
-  bullets,
-  className,
-}: {
-  bullets: string[]
-  className?: string
-}) {
-  return (
-    // No margin of its own, so the two callers can each set their own without
-    // a same-property fight they would lose to Tailwind's emission order.
-    //
-    // The one list in the codebase with no explicit `role="list"`: `list-disc`
-    // puts the marker back, and it is the missing marker — not the tag — that
-    // makes WebKit drop the list semantics (see theme.css).
-    <ul
-      className={clsx(
-        'list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted marker:text-faint',
-        className,
-      )}
-    >
-      {bullets.map((bullet, index) => (
-        // Index keys: bullets are static prose that is never reordered or
-        // filtered at runtime, and the strings themselves are paragraphs.
-        <li key={index}>
-          <RichText>{bullet}</RichText>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/**
- * `metrics` as a description list.
- *
- * A <dl> rather than two spans because the label has to be announced with the
- * value — "-84%" on its own is not a fact — and dt/dd is the only association
- * that survives without inventing aria-labels for numbers. Amber via the Tag
- * `data` variant (§4.1); the label beside it is what keeps the meaning off the
- * colour channel, and nothing here is clickable.
- */
-function MetricList({
-  metrics,
-}: {
-  metrics: NonNullable<ProjectItem['metrics']>
-}) {
-  return (
-    <dl className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      {metrics.map((metric) => (
-        // The wrapping <div> is what groups a pair: it is the only element
-        // permitted between <dl> and its children, and without it a screen
-        // reader hears one list of alternating labels and values.
-        //
-        // `flex-wrap` is the pair's only reflow affordance, and it is load
-        // bearing at 320px. The value is a <Tag>, which is `whitespace-nowrap`,
-        // so the chip's width is its whole string and it can neither break nor
-        // shrink: MultiCreate's "50ms DynamoDB / 250ms S3" is ~180px of mono
-        // against ~206px of card content at that width, which the label and gap
-        // beside it then exceed. Wrapping drops the chip under its label instead
-        // of pushing it out of the card. (`whitespace-normal` on the Tag is not
-        // the fix: Tailwind emits `.whitespace-nowrap` after it, so the plain
-        // class loses the cascade.)
-        <div key={metric.label} className="flex flex-wrap items-baseline gap-1.5">
-          <dt className="text-xs text-faint">{metric.label}</dt>
-          <dd>
-            <Tag variant="data">{metric.value}</Tag>
-          </dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
 
 /**
  * One project inside a role.
@@ -240,25 +125,16 @@ function ProjectRow({
       {project.tags.length > 0 && <TagList tags={project.tags} />}
 
       {hasBullets && (
-        <Collapsible
+        <ProjectHighlights
           // `ProjectItem.id` is unique site-wide and asserted to be so
           // (content/sections.test.ts), so the panel needs no generated id.
           id={project.id}
-          className="mt-1"
-          // Controlled, so the scroll position and the trigger are the same
-          // state rather than two that can disagree — a row the visitor closed
-          // stays closed until it leaves the band.
+          name={project.name}
+          bullets={project.bullets}
           open={open}
           onOpenChange={onOpenChange}
-          summary={<span className="font-mono text-xs text-muted">Highlights</span>}
-          // The visible word is the same on every row, so the hidden half of
-          // the name carries the project: nine buttons all called "Highlights
-          // show details" leave a voice-control user guessing which one opens,
-          // and a screen reader's button list unusable.
-          label={`show details for ${project.name}`}
-        >
-          <BulletList bullets={project.bullets} />
-        </Collapsible>
+          className="mt-1"
+        />
       )}
     </li>
   )

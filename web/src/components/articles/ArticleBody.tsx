@@ -20,6 +20,7 @@
 import { ArticleContactForm } from '@/components/articles/ArticleContactForm'
 import { ArticleFacts } from '@/components/articles/ArticleFacts'
 import { ArticleInfoList } from '@/components/articles/ArticleInfoList'
+import { ArticleProjects } from '@/components/articles/ArticleProjects'
 import { ArticleSkills } from '@/components/articles/ArticleSkills'
 import { ArticleText } from '@/components/articles/ArticleText'
 import { ArticleTimeline } from '@/components/articles/ArticleTimeline'
@@ -42,6 +43,9 @@ export function ArticleBody({ article }: ArticleBodyProps) {
 
     case 'skills':
       return <ArticleSkills article={article} />
+
+    case 'projects':
+      return <ArticleProjects article={article} />
 
     case 'infoList':
       return <ArticleInfoList article={article} />

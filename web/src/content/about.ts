@@ -1,8 +1,14 @@
 /**
  * About section content.
  *
- * Three articles, in the order they render: the intro prose with the portrait,
- * four stat callouts, then the at-a-glance rows (§6.4). The copy lives in
+ * Four articles, in the order they render: the intro prose with the portrait,
+ * four stat callouts, the personal project, then the at-a-glance rows (§6.4).
+ *
+ * The project sits here rather than in a timeline because it has no honest
+ * parent there: no employer paid for it, and it is not from the Dalhousie years
+ * the master's entry holds its projects for. It goes after the stat cards so the
+ * intro keeps its figures beside it, and before the at-a-glance rows so its link
+ * is as close to the top of the landing page as that allows. The copy lives in
  * `data/about.json`; the article wrappers around it are this file's job,
  * because `kind`, article ids and render order are structure rather than
  * content.
@@ -27,6 +33,7 @@ import {
   parseFacts,
   parseInfoItems,
   parseParagraphs,
+  parseStandaloneProjects,
   parseText,
   parseYearMonth,
 } from '@/content/parse'
@@ -72,6 +79,12 @@ export const aboutArticles: Article[] = [
     kind: 'facts',
     id: 'about-facts',
     items: parseFacts(data.facts, 'about.json .facts', SUPPLIED),
+  },
+  {
+    kind: 'projects',
+    id: 'about-projects',
+    title: parseText(data.projectsTitle, 'about.json .projectsTitle'),
+    items: parseStandaloneProjects(data.projects, 'about.json .projects'),
   },
   {
     kind: 'infoList',

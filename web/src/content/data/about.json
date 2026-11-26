@@ -31,6 +31,41 @@
       "icon": "zap"
     }
   ],
+  "projectsTitle": "Personal project",
+  "projects": [
+    {
+      "id": "taabish-memories",
+      "name": "Taabish Memories",
+      "role": "Solo project: design, frontend, backend, infrastructure, deployment and operations",
+      "dates": { "start": { "year": 2026, "month": 11 }, "end": null },
+      "framing": "A private photo and video journal for a child's early years. The React site runs on AWS, while the photos, the database and the AI models stay {{on a computer at home}}. Permissions are enforced on every path, including the AI.",
+      "metrics": [
+        { "label": "Commits", "value": "160+" },
+        { "label": "Test files", "value": "160" }
+      ],
+      "tags": ["TypeScript", "React", "Node.js", "Hono", "SQLite", "Ollama", "WebRTC", "AWS CDK"],
+      "link": {
+        "href": "https://taabish.manrajsingh.ca",
+        "label": "Visit live site",
+        "note": "Served from a home server, so it may occasionally be offline."
+      },
+      "spotlight": {
+        "label": "Taabish Memories",
+        "shortLabel": "Taabish"
+      },
+      "hint": "No account needed. Once there, try the theme switcher in the header: Winter has a snow globe you can drag, or shake with your phone.",
+      "source": "Private repo, walkthrough on request",
+      "image": null,
+      "bullets": [
+        "AWS serves only the application files, from S3 and CloudFront. The media, the SQLite database and the AI inference live on a Mac at home, reached through {{Tailscale Funnel}}, and the home machine has no open inbound ports.",
+        "Three visibility levels on each memory and {{seven user roles}} decide who sees what. The server enforces them on the feed, search, single reads, HMAC-signed expiring media links, AI context and people data, and tests cover every role.",
+        "Phone uploads go up in resumable {{8 MB}} pieces and are verified end to end, with SHA-256 duplicate detection, retries and cancellation. Each piece takes the fastest route: home Wi-Fi, a direct WebRTC connection or the public tunnel.",
+        "Ollama models describe photos and videos for search and alt text, and sqlite-vec stores the vectors that find similar memories. Chat answers stream with {{cited memory cards}}, and each account has an hourly usage allowance.",
+        "Face detection runs locally on ONNX Runtime, in a supervised worker thread, so faces never leave the machine. Trusted family members name people through a shared workflow, and matching faces to known people is deliberately turned off.",
+        "A push to main deploys through a self-hosted GitHub Actions runner, and a failed health check rolls the deploy back. It also has additive migrations, structured logs, consistent SQLite snapshots and an owner kill switch."
+      ]
+    }
+  ],
   "quickFactsTitle": "At a glance",
   "quickFacts": [
     {

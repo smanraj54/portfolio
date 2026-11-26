@@ -71,6 +71,7 @@ describe('<ArticleBody>', () => {
         ...(CONTACT_FORM_ENABLED ? (['contactForm'] as const) : []),
         'facts',
         'infoList',
+        'projects',
         'skills',
         'text',
         'timeline',
@@ -125,6 +126,20 @@ describe('<ArticleBody>', () => {
     expect(oneYear.length).toBeGreaterThan(0)
     expect(screen.getAllByText('1 yr').length).toBeGreaterThan(0)
     expect(screen.queryByText(/\b1 yrs\b/)).toBeNull()
+  })
+
+  it('sends a projects article to the project-card renderer', () => {
+    const [article] = articlesOfKind('projects')
+    renderArticle(article)
+
+    // The live-site button is <ArticleProjects>'s alone: Contact's rows link out
+    // too, but none of them is named after a project.
+    for (const project of article.items) {
+      const link = screen.getByRole('link', {
+        name: `${project.link.label}, ${project.name} (opens in a new tab)`,
+      })
+      expect(link).toHaveAttribute('href', project.link.href)
+    }
   })
 
   it('sends an infoList article to the description-list renderer', () => {
