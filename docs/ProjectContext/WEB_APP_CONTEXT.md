@@ -233,7 +233,9 @@ Notes that matter when editing:
   `TimelineItem.projects`, so each keeps its employer context. The count of five is locked by the plan.
   The one project with no role or degree to nest under — Taabish Memories, a personal project that
   started after both degrees — is a `projects` article on About instead: a `StandaloneProject` card with
-  its own role, dates and the site's only outbound project link. `data/README.md` records why. Its live site
+  its own role, dates and the site's only outbound project link, and a screenshot of the project's site with
+  every photo and personal detail blurred. `data/README.md` records why, and how a retake must be redacted.
+  Its live site
   is also linked from the chrome, as the navbar's last tab (§7.4), which is still not a section: it is a link
   off the site, so it has no route, no pane and no place in `SECTIONS`.
 - **Experience deliberately precedes Education.** It is what a visitor came for, so it sits directly behind the

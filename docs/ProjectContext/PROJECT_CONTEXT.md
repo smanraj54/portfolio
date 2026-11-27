@@ -329,7 +329,9 @@ this section by number, so do not renumber it.
 ### Non-goals
 
 - No CMS, no blog engine, no i18n, no auth, no analytics dashboard.
-- No image-gallery/agency-showcase framing: there are no product screenshots to show.
+- No image-gallery/agency-showcase framing: the work projects are internal, so there are no product
+  screenshots to show. The personal project's card has a single capture of its site, with every photo and
+  personal detail blurred.
 - Phase 2 RAG design is out of scope for this round.
 
 ---

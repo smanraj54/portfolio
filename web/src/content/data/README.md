@@ -280,6 +280,13 @@ a phone a placeholder would be filler). To add one:
 2. Set `"image": { "src": "/projects/taabish-memories-cover.webp", "alt": "…" }`,
    with alt text describing what the capture shows.
 
+**A capture of the Taabish site is redacted, never plain.** Its home page shows
+photos and personal details that this card may not publish, even signed out. So
+the shipped capture blurs every photo past recognition, and replaces each piece
+of text below the site header with placeholder letters before blurring it, so
+not even a deblurring tool can bring it back. A retake must do the same, and be
+checked by eye before it ships.
+
 `content/about.node.test.ts` holds the two together. A set `image` must point at
 a file that ships, since a typo would be answered with CloudFront's `index.html`
 and render as a broken image. And a file sitting in the slot while `image` is

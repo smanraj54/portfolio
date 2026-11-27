@@ -55,7 +55,10 @@
       },
       "hint": "No account needed. Once there, try the theme switcher in the header: Winter has a snow globe you can drag, or shake with your phone.",
       "source": "Private repo, walkthrough on request",
-      "image": null,
+      "image": {
+        "src": "/projects/taabish-memories-cover.webp",
+        "alt": "The Taabish Memories home page in its Autumn theme: the site header, a live age counter, a search bar with sort and filter buttons, and a grid of memory cards. The photos and personal details are blurred for privacy."
+      },
       "bullets": [
         "AWS serves only the application files, from S3 and CloudFront. The media, the SQLite database and the AI inference live on a Mac at home, reached through {{Tailscale Funnel}}, and the home machine has no open inbound ports.",
         "Three visibility levels on each memory and {{seven user roles}} decide who sees what. The server enforces them on the feed, search, single reads, HMAC-signed expiring media links, AI context and people data, and tests cover every role.",
