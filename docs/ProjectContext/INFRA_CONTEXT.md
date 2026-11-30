@@ -333,8 +333,8 @@ What the workflow does, in order, and why the order is what it is:
 
 The details worth not breaking:
 
-- **`--delete` is on the last pass only.** `web/src/lib/contact.ts` lazily imports `@emailjs/browser` as its
-  own chunk, so a visitor still running the previous `index.html` would 404 on a deleted chunk. Superseded
+- **`--delete` is on the last pass only.** A visitor still running the previous `index.html` would 404 on any
+  lazily imported chunk a newer build deleted. (The EmailJS chunk that prompted this is gone; the rule stays.) Superseded
   assets accumulate at roughly 370 KB per build; the right cleanup is an **S3 lifecycle rule on the `assets/`
   prefix**, which belongs in `WebStack` and does not exist yet.
 - **Fonts get a week, not a year.** They are copied verbatim from `web/public`, so their filenames never
@@ -379,16 +379,16 @@ Nothing here is broken; all of it is unbuilt or deliberately deferred.
 
 **Three empty stacks.** `DataStack` is instantiated but cannot deploy: CloudFormation rejects a template with
 an empty `Resources` section, which is why it is absent from the account (§1).
-`ApiStack` and `SyncStack` are not instantiated. `ApiStack`'s comment records the one real constraint on it:
-it should add a **behaviour** to `WebStack`'s existing distribution rather than create a second distribution,
-because the certificate covers one set of domain names and only one distribution can serve them.
+`ApiStack` and `SyncStack` are not instantiated. **The contact API does not use `ApiStack`**: since
+2026-11-30 it runs on the home MacBook behind Tailscale Funnel (`API_CONTEXT.md`), so AWS holds no backend.
+`ApiStack`'s comment still records the constraint for anything that does land on AWS later: add a
+**behaviour** to `WebStack`'s distribution rather than a second distribution.
 
 **No S3 lifecycle rule** on the `assets/` prefix, so superseded builds accumulate (§7). Negligible cost, but
 expiry belongs in `WebStack`, not in CI.
 
-**No WAF, no rate limiting, no request logging.** There is nothing to rate-limit yet — the site is static and
-the contact form posts straight to a third party from the browser. Both become real questions the moment an
-API endpoint exists.
+**No WAF, no rate limiting, no request logging on AWS.** The site is static. The contact form posts to the
+home server, which does its own Origin check, rate limiting and logging (`API_CONTEXT.md` §3, §5).
 
 **`infra.test.ts` asserts nothing** and should be deleted or replaced.
 

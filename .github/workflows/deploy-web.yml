@@ -75,14 +75,22 @@ jobs:
       - name: Test
         run: npm -w web run test
 
+      # The contact API runs on the home server, not here, but its tests gate
+      # this deploy too: the web build below turns on a form that posts to it,
+      # and api/src/parity.test.ts is what proves the two validate alike.
+      - name: Test API
+        run: |
+          npm -w api run typecheck
+          npm -w api run test
+
       - name: Build
         env:
-          # Every VITE_ value is inlined into the public bundle, so these belong
-          # in repository Variables, not Secrets. If unset the contact form
-          # degrades gracefully and the build still passes.
-          VITE_EMAILJS_SERVICE_ID: ${{ vars.VITE_EMAILJS_SERVICE_ID }}
-          VITE_EMAILJS_TEMPLATE_ID: ${{ vars.VITE_EMAILJS_TEMPLATE_ID }}
-          VITE_EMAILJS_PUBLIC_KEY: ${{ vars.VITE_EMAILJS_PUBLIC_KEY }}
+          # Every VITE_ value is inlined into the public bundle, so this belongs
+          # in a repository Variable, not a Secret. It is the home server's
+          # Funnel address plus /portfolio-api; kept out of source because the
+          # repository is public. If unset the contact form shows its "email me"
+          # notice instead and the build still passes.
+          VITE_CONTACT_API_URL: ${{ vars.VITE_CONTACT_API_URL }}
           # VITE_SITE_ORIGIN is intentionally not set: the source default in
           # web/src/lib/site.ts is already the production origin, and
           # theme.node.test.ts asserts index.html agrees with it. Injecting it
@@ -163,9 +171,10 @@ jobs:
       # deploy picks up the new build instead of waiting out a TTL.
       #
       # --delete lives on this pass only. It is deliberately NOT applied to
-      # assets/: web/src/lib/contact.ts lazily imports @emailjs/browser as its own
-      # chunk, so a visitor still running the previous index.html would 404 on a
-      # deleted chunk. Superseded assets accumulate at ~370 KB per build; an S3
+      # assets/: a visitor still running the previous index.html would 404 on
+      # any lazily imported chunk that a newer build deleted. (The EmailJS chunk
+      # that first prompted this is gone, but the rule holds for any future
+      # dynamic import.) Superseded assets accumulate at ~370 KB per build; an S3
       # lifecycle rule on the assets/ prefix is the right cleanup, not --delete.
       - name: Sync index.html and root files
         run: |

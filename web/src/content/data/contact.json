@@ -1,5 +1,5 @@
 {
-  "formEnabled": false,
+  "formEnabled": true,
   "formTitle": "Send a message",
   "channelsTitle": "Direct channels",
   "labels": {

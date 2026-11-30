@@ -1,24 +1,25 @@
 /**
  * <ArticleContactForm> — the wiring tests.
  *
- * The rules and the state machine already have 61 unit tests between them
+ * The rules and the state machine already have their own unit tests
  * (`lib/contact.test.ts`, `lib/contactForm.test.ts`), so nothing here re-checks a
  * message string or a reducer transition. What is under test is the part that only
  * exists once the two are plugged into a DOM: which element gets focus, which
  * attribute appears, how many requests leave, and what is spoken — none of which
  * a pure function can be wrong about.
  *
- * Only `@emailjs/browser` is mocked. Our own modules are not, which is the whole
- * point of the seam: every one of the four `ContactError` kinds is produced by the
- * real `lib/contact.ts` — validation by submitting a bad form, `provider` and
- * `network` by the shape the provider rejects with, `unconfigured` by taking the
- * credentials out of the environment. Mocking `sendMessage` instead would let the
+ * Only `fetch` is stubbed. Our own modules are not, which is the whole point of
+ * the seam: every one of the four `ContactError` kinds is produced by the real
+ * `lib/contact.ts` — validation by submitting a bad form, `provider` and
+ * `network` by what the home server answers, `unconfigured` by taking the server
+ * address out of the environment. Mocking `sendMessage` instead would let the
  * component pass against sentences the transport does not actually produce.
  *
- * `send` is deliberately DEFERRED rather than resolved: "double-submit is
- * impossible" and "the button keeps focus while in flight" are both statements
- * about the window between the click and the answer, and a promise that has
- * already resolved has no such window.
+ * The `/contact` request is deliberately DEFERRED rather than answered:
+ * "double-submit is impossible" and "the button keeps focus while in flight" are
+ * both statements about the window between the click and the answer, and a
+ * promise that has already resolved has no such window. `/health` answers ok at
+ * once unless a test says otherwise.
  */
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -27,6 +28,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UserEvent } from '@testing-library/user-event'
 import { ArticleContactForm } from '@/components/articles/ArticleContactForm'
 import { contactFormArticle } from '@/content/contact'
+import { profile } from '@/content/profile'
 import {
   CONTACT_FIELD_ORDER,
   FIELD_LABELS,
@@ -41,10 +43,6 @@ import type { ArticleOf } from '@/types/content'
  * what every derived DOM id below is built from, and its title is the form
  * landmark's accessible name, so a content edit that broke either should fail
  * here rather than only in production.
- *
- * Imported from content/contact.ts rather than found in SECTIONS: while
- * `CONTACT_FORM_ENABLED` is off the form is in no section, and this suite is what
- * keeps it working in the meantime.
  */
 const ARTICLE: ArticleOf<'contactForm'> = contactFormArticle
 
@@ -55,27 +53,36 @@ const VALID: ContactInput = {
   message: 'We are hiring a senior backend engineer and would like to talk.',
 }
 
+const BASE = 'https://home.test/portfolio-api'
+
 interface Deferred {
-  promise: Promise<void>
-  resolve: () => void
+  promise: Promise<Response>
+  /** Answers 200 `{ ok: true }` unless given another response. */
+  resolve: (response?: Response) => void
   reject: (reason: unknown) => void
 }
 
 function deferred(): Deferred {
-  let resolve!: () => void
+  let resolve!: (response?: Response) => void
   let reject!: (reason: unknown) => void
-  const promise = new Promise<void>((res, rej) => {
-    resolve = () => res()
+  const promise = new Promise<Response>((res, rej) => {
+    resolve = (response) => res(response ?? reply(200))
     reject = rej
   })
   return { promise, resolve, reject }
 }
 
-const { emailjsSend } = vi.hoisted(() => ({ emailjsSend: vi.fn() }))
+function reply(status: number, body: unknown = status < 300 ? { ok: true } : {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
 
-// The module boundary is the seam `sendMessage` reaches through with a dynamic
-// import, exactly as lib/contact.test.ts mocks it.
-vi.mock('@emailjs/browser', () => ({ default: { send: emailjsSend } }))
+const fetchMock = vi.fn<typeof fetch>()
+
+/** What `/health` does. A test replaces it to make the home server unreachable. */
+let health: () => Promise<Response> = () => Promise.resolve(reply(200))
 
 /** The send currently in flight, or null. */
 let pending: Deferred | null = null
@@ -87,17 +94,25 @@ function takePending(): Deferred {
   return target
 }
 
-beforeEach(() => {
-  // Credentials present and the fake transport off, i.e. the real code path.
-  vi.stubEnv('VITE_CONTACT_FAKE', '')
-  vi.stubEnv('VITE_EMAILJS_SERVICE_ID', 'service')
-  vi.stubEnv('VITE_EMAILJS_TEMPLATE_ID', 'template')
-  vi.stubEnv('VITE_EMAILJS_PUBLIC_KEY', 'public')
+/** Every POST to /contact so far, in order. */
+function contactCalls(): RequestInit[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith('/contact'))
+    .map(([, init]) => init ?? {})
+}
 
-  emailjsSend.mockImplementation(() => {
+beforeEach(() => {
+  // The server address present and the fake transport off, i.e. the real code path.
+  vi.stubEnv('VITE_CONTACT_FAKE', '')
+  vi.stubEnv('VITE_CONTACT_API_URL', BASE)
+
+  health = () => Promise.resolve(reply(200))
+  fetchMock.mockImplementation((url) => {
+    if (String(url).endsWith('/health')) return health()
     pending = deferred()
     return pending.promise
   })
+  vi.stubGlobal('fetch', fetchMock)
 })
 
 afterEach(async () => {
@@ -113,8 +128,19 @@ afterEach(async () => {
     await act(async () => {})
   }
   vi.unstubAllEnvs()
-  emailjsSend.mockReset()
+  vi.unstubAllGlobals()
+  fetchMock.mockReset()
 })
+
+/**
+ * Renders the article and lets the `/health` probe answer, so the test starts
+ * from the state a visitor sees a moment after the page loads.
+ */
+async function renderForm(article: ArticleOf<'contactForm'> = ARTICLE) {
+  const view = render(<ArticleContactForm article={article} />)
+  await act(async () => {})
+  return view
+}
 
 /* -------------------------------------------------------------------------- */
 /* Queries                                                                    */
@@ -157,11 +183,11 @@ async function fillValid(user: UserEvent, overrides: Partial<ContactInput> = {})
 /* -------------------------------------------------------------------------- */
 
 describe('<ArticleContactForm> structure', () => {
-  it('exposes a named form landmark inside a named article', () => {
+  it('exposes a named form landmark inside a named article', async () => {
     // A <form> gets the `form` role ONLY with an accessible name, so this is what
     // makes "jump to the form" possible from anywhere in the pane. The article,
     // the heading and the landmark deliberately share the one name.
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
 
     const heading = screen.getByRole('heading', { level: 2, name: 'Send a message' })
     expect(heading).toHaveAttribute('id', `${ARTICLE.id}-title`)
@@ -175,12 +201,12 @@ describe('<ArticleContactForm> structure', () => {
     )
   })
 
-  it('renders exactly the four fields, in CONTACT_FIELD_ORDER', () => {
+  it('renders exactly the four fields, in CONTACT_FIELD_ORDER', async () => {
     // DOM order and the order `firstInvalidField` searches have to be one list,
     // or "focus the first invalid field" focuses an arbitrary one. This also says
     // there is no fifth control hiding anywhere — no honeypot (see the component
     // header for why one is not coming).
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
 
     const controls = [...container.querySelectorAll('input, textarea')]
     expect(controls.map((node) => node.getAttribute('name'))).toEqual([
@@ -188,8 +214,8 @@ describe('<ArticleContactForm> structure', () => {
     ])
   })
 
-  it('labels each field with the exact words its error message uses', () => {
-    render(<ArticleContactForm article={ARTICLE} />)
+  it('labels each field with the exact words its error message uses', async () => {
+    await renderForm()
 
     for (const field of CONTACT_FIELD_ORDER) {
       const node = control(field)
@@ -202,8 +228,8 @@ describe('<ArticleContactForm> structure', () => {
     }
   })
 
-  it('picks the element and the input type per field, never both', () => {
-    render(<ArticleContactForm article={ARTICLE} />)
+  it('picks the element and the input type per field, never both', async () => {
+    await renderForm()
 
     expect(control('name').tagName).toBe('INPUT')
     expect(control('name')).toHaveAttribute('type', 'text')
@@ -214,8 +240,8 @@ describe('<ArticleContactForm> structure', () => {
     expect(control('message')).not.toHaveAttribute('type')
   })
 
-  it('uses only real autofill tokens', () => {
-    render(<ArticleContactForm article={ARTICLE} />)
+  it('uses only real autofill tokens', async () => {
+    await renderForm()
 
     expect(control('name')).toHaveAttribute('autocomplete', 'name')
     expect(control('email')).toHaveAttribute('autocomplete', 'email')
@@ -225,8 +251,8 @@ describe('<ArticleContactForm> structure', () => {
     expect(control('message')).not.toHaveAttribute('autocomplete')
   })
 
-  it('states the message minimum up front, reading the number from FIELD_LIMITS', () => {
-    render(<ArticleContactForm article={ARTICLE} />)
+  it('states the message minimum up front, reading the number from FIELD_LIMITS', async () => {
+    await renderForm()
 
     const hint = screen.getByText(`At least ${FIELD_LIMITS.message.min} characters.`)
     expect(hint).toHaveAttribute('id', `${ARTICLE.id}-message-hint`)
@@ -236,12 +262,11 @@ describe('<ArticleContactForm> structure', () => {
     expect(control('message')).not.toHaveAttribute('maxLength')
   })
 
-  it('turns off native validation so there is only one set of messages', () => {
+  it('turns off native validation so there is only one set of messages', async () => {
     // Two validation systems on one form means two different "first errors" and a
     // browser tooltip no live region can reach.
-    expect(
-      render(<ArticleContactForm article={ARTICLE} />).container.querySelector('form'),
-    ).toHaveAttribute('novalidate')
+    const { container } = await renderForm()
+    expect(container.querySelector('form')).toHaveAttribute('novalidate')
   })
 })
 
@@ -252,7 +277,7 @@ describe('<ArticleContactForm> structure', () => {
 describe('<ArticleContactForm> validation timing', () => {
   it('validates on blur and never on a keystroke', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
     const email = control('email')
 
     await user.type(email, 'not-an-email')
@@ -271,7 +296,7 @@ describe('<ArticleContactForm> validation timing', () => {
     // the rule, and it would delete the only statement of the rule at the exact
     // moment someone is typing to satisfy it. The next blur re-checks.
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await user.type(control('message'), 'too short')
     await user.tab()
@@ -288,7 +313,7 @@ describe('<ArticleContactForm> validation timing', () => {
 
   it('adds and removes aria-invalid and aria-describedby together', async () => {
     const user = userEvent.setup()
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
     const name = control('name')
 
     expect(name).not.toHaveAttribute('aria-invalid')
@@ -314,7 +339,7 @@ describe('<ArticleContactForm> validation timing', () => {
     // the other way round hands a screen-reader user a different sequence from
     // everyone else. `message` is the only field that ever carries both.
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await user.type(control('message'), 'too short')
     await user.tab()
@@ -337,7 +362,7 @@ describe('<ArticleContactForm> validation timing', () => {
      * than the missing token, which would take the surviving hint down with it.
      */
     const user = userEvent.setup()
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
 
     expectEveryDescriptionResolves(container)
 
@@ -376,12 +401,12 @@ function expectEveryDescriptionResolves(container: HTMLElement): void {
 describe('<ArticleContactForm> rejected submit', () => {
   it('focuses the first invalid field in DOM order, again on an identical retry', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await user.click(idleSubmit())
     expect(control('name')).toHaveFocus()
     // No request was attempted: validation rejects before the transport is asked.
-    expect(emailjsSend).not.toHaveBeenCalled()
+    expect(contactCalls()).toHaveLength(0)
 
     // Move focus away, then repeat the identical mistakes. The focus effect is
     // keyed on a monotonic counter rather than on the error map precisely so this
@@ -396,7 +421,7 @@ describe('<ArticleContactForm> rejected submit', () => {
 
   it('skips to the first field that is actually wrong', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await fillValid(user, { subject: '' })
     await user.click(idleSubmit())
@@ -413,7 +438,7 @@ describe('<ArticleContactForm> rejected submit', () => {
      * as the field's description and once as text with no field attached.
      */
     const user = userEvent.setup()
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
     const region = liveRegion(container)
 
     // A blur error says nothing at all: focus has already left the field.
@@ -441,22 +466,22 @@ describe('<ArticleContactForm> rejected submit', () => {
 describe('<ArticleContactForm> in flight', () => {
   it('sends exactly one request however many times submit is pressed', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await fillValid(user)
     await user.click(idleSubmit())
-    expect(emailjsSend).toHaveBeenCalledTimes(1)
+    expect(contactCalls()).toHaveLength(1)
 
     // Still in flight — the deferred has not been settled — so this is the real
     // double-click window and not a second attempt after an answer.
     await user.click(busySubmit())
     await user.click(busySubmit())
-    expect(emailjsSend).toHaveBeenCalledTimes(1)
+    expect(contactCalls()).toHaveLength(1)
   })
 
   it('keeps the submit button focused and never gives it the native disabled attribute', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await fillValid(user)
     const button = idleSubmit()
@@ -478,7 +503,7 @@ describe('<ArticleContactForm> in flight', () => {
 
   it('freezes the fields readOnly rather than disabling them', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await fillValid(user)
     await user.click(idleSubmit())
@@ -501,7 +526,7 @@ describe('<ArticleContactForm> in flight', () => {
     // Reduced motion collapses the animation to 0.01ms (theme.css), so a frozen
     // circle says nothing and the state has to be in text.
     const user = userEvent.setup()
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
 
     await fillValid(user)
     await user.click(idleSubmit())
@@ -512,17 +537,13 @@ describe('<ArticleContactForm> in flight', () => {
 
   it('trims the values it hands the transport', async () => {
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await fillValid(user, { name: `  ${VALID.name}  ` })
     await user.click(idleSubmit())
 
-    expect(emailjsSend).toHaveBeenCalledWith(
-      'service',
-      'template',
-      expect.objectContaining({ from_name: VALID.name, from_email: VALID.email }),
-      { publicKey: 'public' },
-    )
+    const [request] = contactCalls()
+    expect(JSON.parse(String(request?.body))).toEqual(VALID)
   })
 })
 
@@ -533,7 +554,7 @@ describe('<ArticleContactForm> in flight', () => {
 describe('<ArticleContactForm> success', () => {
   it('replaces the form and moves focus to the confirmation heading', async () => {
     const user = userEvent.setup()
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
 
     await fillValid(user)
     await user.click(idleSubmit())
@@ -575,22 +596,22 @@ describe('<ArticleContactForm> transport failure', () => {
     const cases = [
       {
         kind: 'provider',
-        expected: /rejected the message \(400: Invalid template\)/,
-        fail: () => takePending().reject({ status: 400, text: 'Invalid template' }),
+        expected: /could not send the message \(502\)/,
+        // The home server's own "Gmail refused it".
+        fail: () => takePending().resolve(reply(502, { error: 'send_failed' })),
       },
       {
         kind: 'network',
-        expected: /Could not reach the mail provider/,
-        // No `status` on the rejection is how EmailJS reports a request that
-        // never left the browser.
+        expected: /Could not reach my server/,
+        // What fetch does when the request never left the browser.
         fail: () => takePending().reject(new TypeError('Failed to fetch')),
       },
       {
         kind: 'unconfigured',
         expected: /The contact form is not configured/,
-        // Nothing to settle: `readConfig` returns null before the provider is
-        // ever reached, which is also why the provider is never called below.
-        fail: () => vi.stubEnv('VITE_EMAILJS_PUBLIC_KEY', ''),
+        // After the probe has said "online", so the form is showing. Nothing to
+        // settle: `sendMessage` finds no address before any request is made.
+        fail: () => vi.stubEnv('VITE_CONTACT_API_URL', ''),
       },
     ]
 
@@ -598,7 +619,7 @@ describe('<ArticleContactForm> transport failure', () => {
 
     for (const { kind, expected, fail } of cases) {
       const user = userEvent.setup()
-      const view = render(<ArticleContactForm article={ARTICLE} />)
+      const view = await renderForm()
       const region = liveRegion(view.container)
 
       await fillValid(user)
@@ -637,7 +658,7 @@ describe('<ArticleContactForm> transport failure', () => {
     // `failed` is not terminal — only `sent` is. Retry issues a second request,
     // which is the difference between the two states.
     const user = userEvent.setup()
-    render(<ArticleContactForm article={ARTICLE} />)
+    await renderForm()
 
     await fillValid(user)
     await user.click(idleSubmit())
@@ -645,7 +666,72 @@ describe('<ArticleContactForm> transport failure', () => {
     await waitFor(() => expect(idleSubmit()).toBeInTheDocument())
 
     await user.click(idleSubmit())
-    expect(emailjsSend).toHaveBeenCalledTimes(2)
+    expect(contactCalls()).toHaveLength(2)
+  })
+})
+
+/* -------------------------------------------------------------------------- */
+/* Home server unreachable                                                    */
+/* -------------------------------------------------------------------------- */
+
+describe('<ArticleContactForm> when the home server is unreachable', () => {
+  function expectNotice(): void {
+    expect(screen.queryByRole('form')).toBeNull()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    const link = screen.getByRole('link', { name: profile.email })
+    expect(link).toHaveAttribute('href', `mailto:${profile.email}`)
+    expect(link.closest('p')).toHaveTextContent(/offline right now/)
+    // The article keeps its heading, so the pane still says what this card is.
+    expect(screen.getByRole('heading', { level: 2, name: ARTICLE.title })).toBeInTheDocument()
+  }
+
+  it('replaces an untouched form with an email link when /health does not answer', async () => {
+    health = () => Promise.reject(new TypeError('Failed to fetch'))
+    await renderForm()
+    expectNotice()
+  })
+
+  it('does the same for a 502, which is Funnel saying nothing is listening', async () => {
+    health = () => Promise.resolve(reply(502))
+    await renderForm()
+    expectNotice()
+  })
+
+  it('shows the notice without asking anything when the build has no server address', async () => {
+    vi.stubEnv('VITE_CONTACT_API_URL', '')
+    await renderForm()
+    expectNotice()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('never swaps out a form the visitor has already started', async () => {
+    let fail!: (reason: unknown) => void
+    health = () =>
+      new Promise((_resolve, reject) => {
+        fail = reject
+      })
+    const user = userEvent.setup()
+    render(<ArticleContactForm article={ARTICLE} />)
+
+    // The answer is slow; the visitor is not.
+    await user.type(control('name'), 'Ad')
+    await act(async () => {
+      fail(new TypeError('Failed to fetch'))
+    })
+
+    expect(screen.getByRole('form')).toBeInTheDocument()
+    expect(control('name')).toHaveValue('Ad')
+    expect(control('name')).toHaveFocus()
+  })
+
+  it('asks once, not on every render', async () => {
+    const user = userEvent.setup()
+    await renderForm()
+    await fillValid(user)
+
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/health'))
+    expect(probes).toHaveLength(1)
+    expect(probes[0]?.[0]).toBe(`${BASE}/health`)
   })
 })
 
@@ -687,7 +773,7 @@ async function expectAccessible(container: HTMLElement, label: string): Promise<
 describe('<ArticleContactForm> axe', () => {
   it('has no structural violations in any of its four states', async () => {
     const user = userEvent.setup()
-    const { container } = render(<ArticleContactForm article={ARTICLE} />)
+    const { container } = await renderForm()
 
     await expectAccessible(container, 'editing, untouched')
 
@@ -703,5 +789,12 @@ describe('<ArticleContactForm> axe', () => {
     takePending().resolve()
     await waitFor(() => screen.getByRole('heading', { level: 3, name: 'Message sent' }))
     await expectAccessible(container, 'sent')
+  }, 30_000)
+
+  it('has no structural violations when showing the email notice instead', async () => {
+    health = () => Promise.reject(new TypeError('Failed to fetch'))
+    const { container } = await renderForm()
+    screen.getByRole('link', { name: profile.email })
+    await expectAccessible(container, 'offline notice')
   }, 30_000)
 })

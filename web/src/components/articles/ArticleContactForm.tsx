@@ -46,15 +46,16 @@
  * which a screen reader still reads and a keyboard user still tabs into.
  */
 import clsx from 'clsx'
-import { useEffect, useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { IconButton } from '@/components/ui/IconButton'
 import {
   CONTACT_FIELD_ORDER,
   FIELD_LABELS,
   FIELD_LIMITS,
+  checkContactAvailable,
   sendMessage,
 } from '@/lib/contact'
-import type { ContactField } from '@/lib/contact'
+import type { ContactAvailability, ContactField } from '@/lib/contact'
 import {
   ContactFormStatus,
   contactFormReducer,
@@ -367,6 +368,38 @@ function ContactConfirmation() {
   )
 }
 
+/**
+ * What replaces the form when the home server cannot be reached: the Mac is
+ * asleep, off Wi-Fi, or the build has no server address.
+ *
+ * A plain sentence and a `mailto:` link to the same inbox the form writes to.
+ * No live region and no focus move: it appears within a few seconds of the page
+ * loading, before the visitor has reached the form (once they have, the form
+ * stays — see `engaged`), so it is page content rather than an event. Same
+ * surface as the confirmation, so the pane does not change shape around it.
+ */
+function ContactOffline({ email }: { email: string }) {
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-board border border-control bg-board p-5">
+      <p className="max-w-prose text-sm leading-relaxed text-muted">
+        The form is offline right now. Email me at{' '}
+        <a
+          href={`mailto:${email}`}
+          className="text-accent underline decoration-accent/40 underline-offset-4 transition-colors duration-[var(--duration-fade)] hover:text-accent-hover hover:decoration-accent"
+        >
+          {email}
+        </a>{' '}
+        instead — it reaches the same inbox.
+      </p>
+    </div>
+  )
+}
+
+/** Whether the probe's answer means the notice should replace the form. */
+function unreachable(availability: ContactAvailability | 'checking'): boolean {
+  return availability === 'offline' || availability === 'unconfigured'
+}
+
 export function ArticleContactForm({ article }: ArticleContactFormProps) {
   const [state, dispatch] = useReducer(
     contactFormReducer,
@@ -374,6 +407,35 @@ export function ArticleContactForm({ article }: ArticleContactFormProps) {
     initContactFormState,
   )
   const formRef = useRef<HTMLFormElement>(null)
+
+  /*
+   * Is the home server there? Asked once, when the article mounts. Until the
+   * answer arrives the form is shown, because "online" is the common case and a
+   * placeholder that turns into a form would move the page under the visitor.
+   */
+  const [availability, setAvailability] = useState<ContactAvailability | 'checking'>(
+    'checking',
+  )
+  useEffect(() => {
+    let live = true
+    void checkContactAvailable().then((result) => {
+      if (live) setAvailability(result)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
+
+  /*
+   * Set the first time focus enters the form, and never cleared. Once a visitor
+   * has started, the form is never swapped out from under them — not their
+   * place, not their words. If the server is unreachable they find out when they
+   * send, and that sentence already tells them to email directly.
+   */
+  const [engaged, setEngaged] = useState(false)
+
+  const offline =
+    unreachable(availability) && !engaged && state.status === ContactFormStatus.Editing
 
   const headingId = `${article.id}-title`
   // A blank title is treated as no title, the same call ArticleInfoList makes:
@@ -456,10 +518,16 @@ export function ArticleContactForm({ article }: ArticleContactFormProps) {
         </h2>
       ) : null}
 
-      {state.status === ContactFormStatus.Sent ? (
+      {offline ? (
+        <ContactOffline email={article.fallbackEmail} />
+      ) : state.status === ContactFormStatus.Sent ? (
         <ContactConfirmation />
       ) : (
         <form
+          // Bubbles from every control, so the first focus anywhere inside counts.
+          onFocus={() => {
+            if (!engaged) setEngaged(true)
+          }}
           ref={formRef}
           // We own every message, so the native bubbles must not also fire: two
           // validation systems on one form means two different first errors and

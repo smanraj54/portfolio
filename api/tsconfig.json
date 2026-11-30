@@ -1,5 +1,19 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "types": ["node", "aws-lambda"] },
-  "include": ["src", "local"]
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    /*
+     * The server runs its TypeScript directly on Node 24 (type stripping), with
+     * no build step. That only works for syntax Node can erase — no enums, no
+     * namespaces, no parameter properties — and with real `.ts` specifiers in
+     * every relative import, because Node resolves the file as written.
+     */
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src", "scripts"]
 }
