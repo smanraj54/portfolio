@@ -434,6 +434,29 @@ describe('<ArticleTimeline> projects', () => {
     expect(screen.queryByRole('link')).toBeNull()
     expect(document.body.textContent).not.toContain('keyword-search-revamp')
   })
+
+  it('links a project to its architecture page in the same tab, named after the project', () => {
+    render(
+      <ArticleTimeline
+        article={withProjects([
+          makeProject({
+            diagram: { href: '/designs/ledger.html', label: 'Architecture diagram' },
+          }),
+        ])}
+      />,
+    )
+
+    // Visible words first, then the project, so two rows never share a name.
+    const link = screen.getByRole('link', { name: 'Architecture diagram, Ledger rewrite' })
+    expect(link).toHaveAttribute('href', '/designs/ledger.html')
+    // A page on this site, with its own way back: no new tab.
+    expect(link).not.toHaveAttribute('target')
+  })
+
+  it('renders no diagram link for a project without one', () => {
+    render(<ArticleTimeline article={withProjects([makeProject()])} />)
+    expect(screen.queryByRole('link')).toBeNull()
+  })
 })
 
 /**

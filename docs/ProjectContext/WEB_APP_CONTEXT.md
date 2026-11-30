@@ -117,6 +117,7 @@ web/
 ├── .env.example
 ├── public/
 │   ├── fonts/              # 6 woff2 (latin + latin-ext × 3 families) + 3 OFL licences
+│   ├── designs/            # static architecture pages + shared board.css/board.js (§9)
 │   ├── portrait.svg        # the "MS" monogram mark, on-page size (glow + rim light)
 │   ├── favicon.svg         # same mark, full bleed, no blur — tuned for 16–32px
 │   └── icons.svg           # stock Vite leftover, unreferenced
@@ -621,6 +622,17 @@ Other things worth knowing before editing content:
   reason it gets no link — there is nothing to copy, and a control that copies the empty string reports success
   for doing nothing.
 - Icons come from the closed `IconName` union in `lib/icons.tsx`; a typo is a build error.
+- `ProjectItem.diagram` (`{ href, label }`) links a project to its **architecture page**: a static HTML page in
+  `public/designs/`, not a route. Each page is one large zoomable SVG board plus reading sections, with nothing
+  React would add, so it ships as a file beside the app and shares `board.css` and `board.js` with the other
+  pages. It uses the site's self-hosted fonts and palette, and the same `data-theme` attribute and `theme`
+  localStorage key, so the visitor's theme carries both ways. The link is an outline `IconButton` from
+  `ProjectParts`, under the tags on both project renderers, and opens in the same tab: the page has its own
+  link back. The parser accepts only `/designs/<name>.html`, because a path without the extension falls
+  through to CloudFront's `index.html` rewrite. `content/designs.node.test.ts` checks that every link ships,
+  that every page is linked, that the pages load nothing from another origin, and that they name no
+  employer-internal system. That last check compares SHA-256 hashes of words, so the public repo does not
+  publish the names it keeps out.
 
 ---
 
@@ -824,6 +836,13 @@ deliberate edit rather than drift.
 `data/about.json`, or delete the key and the chrome renders nothing. The short label must be the label's
 first word or words. A different length moves where the navbar gives way, so re-measure the two widths in
 `Navbar.tsx`.
+
+**Add an architecture page:** save it as `public/designs/<name>.html`, built on `board.css` and `board.js`
+(copy the head, top bar and toolbar of an existing page, and tag each SVG group with the `data-paths` its
+highlight chips name). Then set `"diagram": { "href": "/designs/<name>.html", "label": "Architecture diagram" }`
+on the project in `data/*.json`. The node test fails until both halves exist. A page redrawn from an
+employer's internal diagram has every internal service, team and table name swapped for a plain
+description; to guard a new name, add its hash to `designs.node.test.ts`.
 
 **Make an `infoList` row copyable:** `copyable: true` on the item in `content/*.ts`. The button, both its
 strings and the toast follow from the row's `label` (§7.8); nothing in `components/` needs editing. A row whose

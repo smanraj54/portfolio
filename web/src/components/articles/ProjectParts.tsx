@@ -4,7 +4,8 @@
  * Two renderers show projects: <ArticleTimeline> nests them inside the role or
  * degree that owns them, and <ArticleProjects> gives a standalone one a card of
  * its own. Both build a project from the same parts — a heading whose level is
- * derived, a tag row, amber metrics, and the "Highlights" disclosure — so they
+ * derived, a tag row, amber metrics, an optional architecture-page link, and
+ * the "Highlights" disclosure — so they
  * live here once rather than twice. A project should read the same on either
  * card, and two copies of the metric list's 320px argument are two places for
  * it to drift.
@@ -14,10 +15,11 @@
  */
 import clsx from 'clsx'
 import { Collapsible } from '@/components/ui/Collapsible'
+import { IconButton } from '@/components/ui/IconButton'
 import { Tag } from '@/components/ui/Tag'
 import { RichText } from '@/lib/richtext'
 import type { ReactNode } from 'react'
-import type { ProjectItem } from '@/types/content'
+import type { ProjectDiagram, ProjectItem } from '@/types/content'
 
 export type HeadingLevel = 2 | 3 | 4
 
@@ -141,6 +143,47 @@ export function MetricList({
         </div>
       ))}
     </dl>
+  )
+}
+
+/**
+ * The link to a project's architecture page.
+ *
+ * Outlined rather than solid: on a standalone card the solid button is the live
+ * site, the one thing that card exists to send a visitor to, and this must not
+ * compete with it. It sits in the always-visible half of a row, above the
+ * Highlights disclosure, so it can be found without opening anything.
+ *
+ * Same-tab, because the page is part of this site and has its own way back.
+ * IconButton only opens a new tab for an absolute http(s) URL, and the parser
+ * accepts only a root-relative `/designs/…` path here.
+ *
+ * The accessible name is the visible label plus the project's name, for the
+ * reason the Highlights trigger gives: two rows would otherwise put two
+ * identical "Architecture diagram" links in a screen reader's links list.
+ */
+export function DiagramLink({
+  diagram,
+  name,
+  className,
+}: {
+  diagram: ProjectDiagram
+  name: string
+  className?: string
+}) {
+  return (
+    <IconButton
+      href={diagram.href}
+      icon="layers"
+      label={diagram.label}
+      variant="outline"
+      className={className}
+    >
+      {diagram.label}
+      {/* Starts with a comma, not a space: the name algorithm trims each
+          element's contribution, and a leading space would be lost. */}
+      <span className="sr-only">, {name}</span>
+    </IconButton>
   )
 }
 

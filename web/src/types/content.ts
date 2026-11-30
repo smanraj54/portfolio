@@ -161,6 +161,22 @@ export interface SkillGroup {
 }
 
 /**
+ * A project's architecture page: a static HTML page in `web/public/designs`,
+ * served beside the app rather than routed inside it.
+ *
+ * Root-relative and ending in `.html`, which `content/parse.ts` enforces. A path
+ * without the extension would miss the file and land on CloudFront's rewrite
+ * to `index.html`, which renders the app's own fallback route instead of the
+ * diagram; `content/designs.node.test.ts` checks that every one ships.
+ */
+export interface ProjectDiagram {
+  /** e.g. "/designs/ticket-assist.html". */
+  href: string
+  /** The visible words on the link, e.g. "Architecture diagram". */
+  label: string
+}
+
+/**
  * A project nested inside a role. Résumé projects live here rather than in a
  * top-level section (§1), so each one keeps the employer context that makes it
  * legible.
@@ -176,6 +192,8 @@ export interface ProjectItem {
   bullets: string[]
   /** Rendered in the amber data accent. Never clickable. */
   metrics?: { label: string; value: string }[]
+  /** A link to the project's architecture page, shown beside its tags. */
+  diagram?: ProjectDiagram
   /**
    * Phase 2 seam (§6.3). Matches a filename in `knowledge/` and will resolve
    * to a deep-dive route and RAG citation target. Unused in Phase 1.

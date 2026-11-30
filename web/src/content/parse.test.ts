@@ -119,3 +119,40 @@ describe('parseStandaloneProjects', () => {
     )
   })
 })
+
+/*
+ * `diagram` belongs to every project, nested or standalone, so it is parsed by
+ * the shared project rules; the standalone parser is just the entry point here.
+ */
+describe('a project diagram', () => {
+  const withDiagram = (diagram: unknown) => parse(raw({ diagram }))
+
+  it('reads a path to a page in web/public/designs, and stays absent when the key is', () => {
+    const [project] = withDiagram({ href: '/designs/orchard.html', label: 'Architecture diagram' })
+    expect(project.diagram).toEqual({
+      href: '/designs/orchard.html',
+      label: 'Architecture diagram',
+    })
+    expect(parse(raw())[0]).not.toHaveProperty('diagram')
+  })
+
+  it.each([
+    ['an absolute URL', 'https://orchard.example.com/designs/orchard.html'],
+    ['a protocol-relative URL', '//orchard.example.com/designs/orchard.html'],
+    ['a path with no extension, which CloudFront would answer with the app', '/designs/orchard'],
+    ['a page outside /designs', '/projects/orchard.html'],
+    ['a nested path', '/designs/old/orchard.html'],
+  ])('refuses %s, naming the field', (_case, href) => {
+    expect(() => withDiagram({ href, label: 'Architecture diagram' })).toThrow(
+      new ContentError(
+        `content/data: test.json .projects[0].diagram.href must be a path to a page in web/public/designs, like "/designs/name.html", got ${JSON.stringify(href)}`,
+      ),
+    )
+  })
+
+  it('requires a label', () => {
+    expect(() => withDiagram({ href: '/designs/orchard.html' })).toThrow(
+      /\.diagram\.label must be a non-empty string/,
+    )
+  })
+})

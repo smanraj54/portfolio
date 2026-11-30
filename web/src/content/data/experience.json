@@ -32,7 +32,11 @@
           "metrics": [
             { "label": "Ticket volume", "value": "1,000-2,000 / day" },
             { "label": "Low-priority turnaround", "value": "~7 days → 3" }
-          ]
+          ],
+          "diagram": {
+            "href": "/designs/ticket-assist.html",
+            "label": "Architecture diagram"
+          }
         },
         {
           "id": "concept-si",
@@ -90,7 +94,11 @@
             { "label": "Marketplaces", "value": "8" },
             { "label": "Daily records", "value": "~17M" },
             { "label": "Gaps per brand", "value": "Top 1,000" }
-          ]
+          ],
+          "diagram": {
+            "href": "/designs/explore-brand-selection.html",
+            "label": "Architecture diagram"
+          }
         },
         {
           "id": "keyword-search",

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- No-flash theme resolution, the same snippet and storage key as index.html. -->
+<script>
+  ;(function () {
+    try {
+      var stored = localStorage.getItem('theme')
+      if (stored !== 'light' && stored !== 'dark') {
+        stored = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+      }
+      document.documentElement.dataset.theme = stored
+    } catch (e) {
+      document.documentElement.dataset.theme = 'dark'
+    }
+  })()
+</script>
+<title>Explore Brand Selection architecture · Manraj Singh</title>
+<meta name="description" content="The AWS architecture behind Explore Brand Selection: a nightly Kinesis load of about 17M records, a retry path for throttled writes, and the brand-facing API.">
+<meta name="author" content="Manraj Singh">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/designs/board.css">
+</head>
+<body>
+<div class="page">
+  <nav class="topbar" aria-label="Site">
+    <a class="back" href="/experience"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to experience</a>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch theme"><svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
+  </nav>
+
+  <main class="main">
+    <header class="intro">
+      <p class="eyebrow">Amazon · Seller Central and Vendor Central</p>
+      <h1>Explore Brand Selection architecture</h1>
+      <p class="lede">Explore Brand Selection (EBS) finds a brand's products that are missing from Amazon, or listed there only by other sellers, and prefills the listings so the brand adds only what is missing. This is one region's backend; NA, EU and FE each run their own copy. Yellow marks what changed for the 2024 third-party seller launch. Green marks the retry path and alarms added later, so that throttled writes are no longer dropped.</p>
+    </header>
+
+    <div class="toolbar">
+      <div class="chips" role="group" aria-label="Highlight one path">
+        <span class="tlabel">Highlight</span>
+        <button type="button" class="chip" data-focus="all" aria-pressed="true">Everything</button>
+        <button type="button" class="chip" data-focus="serve" aria-pressed="false">Brand request</button>
+        <button type="button" class="chip" data-focus="load" aria-pressed="false">Nightly load</button>
+        <button type="button" class="chip" data-focus="retry" aria-pressed="false">Retry path</button>
+        <button type="button" class="chip" data-focus="feedback" aria-pressed="false">Feedback loop</button>
+      </div>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="z-out" aria-label="Zoom out">&#8722;</button>
+        <button type="button" id="z-fit">Fit</button>
+        <button type="button" id="z-in" aria-label="Zoom in">+</button>
+        <button type="button" id="z-full">100%</button>
+        <output id="z-read" aria-live="polite">100%</output>
+      </div>
+    </div>
+
+    <figure class="board">
+      <div class="scroll" id="board" tabindex="0" aria-label="Architecture diagram. Drag or scroll to move around.">
+<svg id="hld" class="hld" viewBox="0 0 2060 1360" width="2060" height="1360" role="img" aria-label="Explore Brand Selection architecture for one region. Brand owners reach AppSync through the EBS website and a portal gateway, and AppSync calls one Lambda per operation. The nightly load runs from data lake tables through a nightly batch job and the SelectionGapUpdates Kinesis stream into PrepareSelectionGaps and the SelectionGaps table, with a retry queue, RetryLambda and a final DLQ. Rejections flow from the SelectionGapFeedback table through a DynamoDB stream, a forwarder Lambda, Firehose, S3 and a nightly copy job back to the feedback table in the data lake.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0L10 5L0 10z"/></marker></defs>
+
+<!-- Regions -->
+<rect class="region tab" x="624" y="1296" width="950" height="46" rx="6"/><text class="rg" x="644" y="1325">EBS backend · FE</text>
+<rect class="region tab" x="612" y="1250" width="950" height="46" rx="6"/><text class="rg" x="632" y="1279">EBS backend · EU</text>
+<rect class="region" x="600" y="40" width="950" height="1210" rx="10"/><text class="rg" x="620" y="66">EBS backend · NA</text>
+<text class="cap" x="1590" y="1325">Each region runs its own copy, with no shared data</text>
+
+<!-- The brand's request -->
+<g data-paths="serve feedback"><g class="person"><circle cx="95" cy="418" r="8"/><path d="M81 446C81 431 109 431 109 446Z"/></g><text class="nm" x="95" y="472" text-anchor="middle">Brand owners</text><text class="sb" x="95" y="486" text-anchor="middle">sellers and vendors</text></g>
+<g data-paths="serve feedback"><path class="arr" d="M122 430H235" marker-end="url(#ah)" marker-start="url(#ah)"/><text class="el" x="178" y="422" text-anchor="middle">uses</text></g>
+<g data-paths="serve feedback"><rect class="hl-mod" x="219" y="372" width="162" height="128" rx="12"/><rect class="bx strong" x="235" y="405" width="130" height="50" rx="6"/><text class="bt" x="300" y="434" text-anchor="middle">EBS website</text></g>
+<g data-paths="serve"><circle class="ext" cx="300" cy="255" r="34"/><text class="ct" x="300" y="252" text-anchor="middle">Vendor</text><text class="ct" x="300" y="266" text-anchor="middle">accounts</text><path class="arr dash" d="M300 289V405" marker-end="url(#ah)"/><text class="el" x="310" y="342">Active vendor codes (1P)</text></g>
+<g data-paths="serve feedback"><rect class="hl-mod" x="420" y="372" width="120" height="128" rx="12"/><rect class="tile k-gate" x="452" y="402" width="56" height="56" rx="11"/><g class="gl"><path d="M480 416L492 421V431C492 439 486 443 480 445C474 443 468 439 468 431V421Z"/><path d="M475 431L479 435L486 427"/></g><text class="nm" x="480" y="474" text-anchor="middle">Portal gateway</text><text class="sb" x="480" y="488" text-anchor="middle">signs the brand in</text></g>
+<g data-paths="serve feedback"><path class="arr dash" d="M365 430H452" marker-end="url(#ah)" marker-start="url(#ah)"/><text class="el" x="408" y="422" text-anchor="middle">calls</text></g>
+<g data-paths="serve feedback"><path class="arr" d="M508 430H642" marker-end="url(#ah)"/><text class="el" x="571" y="410" text-anchor="middle">Authed</text><text class="el" x="571" y="422" text-anchor="middle">by IAM</text></g>
+
+<!-- Entry points and listing workflows -->
+<g data-paths="serve"><circle class="ext" cx="58" cy="650" r="32"/><text class="ct" x="58" y="647" text-anchor="middle">Feature</text><text class="ct" x="58" y="661" text-anchor="middle">gate</text><text class="sb" x="58" y="698" text-anchor="middle">gating service</text><path class="arr" d="M90 650H108M108 570V730"/><path class="arr" d="M108 570H124" marker-end="url(#ah)"/><path class="arr" d="M108 650H124" marker-end="url(#ah)"/><path class="arr" d="M108 730H124" marker-end="url(#ah)"/></g>
+<g data-paths="serve"><rect class="bx" x="124" y="546" width="120" height="48" rx="6"/><text class="bt" x="184" y="566.5" text-anchor="middle">Add products in</text><text class="bt" x="184" y="581.5" text-anchor="middle">Vendor Central</text></g>
+<g data-paths="serve"><rect class="bx" x="124" y="626" width="120" height="48" rx="6"/><text class="bt" x="184" y="646.5" text-anchor="middle">Catalog page in</text><text class="bt" x="184" y="661.5" text-anchor="middle">Vendor Central</text></g>
+<g data-paths="serve"><rect class="bx" x="124" y="706" width="120" height="48" rx="6"/><text class="bt" x="184" y="726.5" text-anchor="middle">Add products in</text><text class="bt" x="184" y="741.5" text-anchor="middle">Seller Central</text></g>
+<g data-paths="serve"><text class="cap" x="184" y="534" text-anchor="middle">Entry points</text><path class="arr dash" d="M244 570H258M244 650H258M244 730H258"/><path class="arr dash" d="M258 730V455" marker-end="url(#ah)"/></g>
+<g data-paths="serve"><text class="cap" x="370" y="534" text-anchor="middle">Listing workflows</text><path class="arr dash" d="M282 455V810"/><path class="arr dash" d="M282 570H300" marker-end="url(#ah)"/><path class="arr dash" d="M282 650H300" marker-end="url(#ah)"/><path class="arr dash" d="M282 730H300" marker-end="url(#ah)"/><path class="arr dash" d="M282 810H300" marker-end="url(#ah)"/></g>
+<g data-paths="serve"><rect class="bx" x="300" y="546" width="140" height="48" rx="6"/><text class="bt" x="370" y="566.5" text-anchor="middle">Add one offer</text><text class="bt" x="370" y="581.5" text-anchor="middle">in Vendor Central</text></g>
+<g data-paths="serve"><rect class="bx" x="300" y="626" width="140" height="48" rx="6"/><text class="bt" x="370" y="646.5" text-anchor="middle">Bulk add offers</text><text class="bt" x="370" y="661.5" text-anchor="middle">in Vendor Central</text></g>
+<g data-paths="serve"><rect class="bx" x="300" y="706" width="140" height="48" rx="6"/><text class="bt" x="370" y="726.5" text-anchor="middle">Sell Yours Here</text><text class="bt" x="370" y="741.5" text-anchor="middle">in Seller Central</text></g>
+<g data-paths="serve"><rect class="bx" x="300" y="786" width="140" height="48" rx="6"/><text class="bt" x="370" y="806.5" text-anchor="middle">Clone a listing</text><text class="bt" x="370" y="821.5" text-anchor="middle">in Seller Central</text></g>
+
+<!-- Legend -->
+<g><rect class="legend" x="30" y="880" width="540" height="244" rx="10"/><text class="lgt" x="52" y="910">Legend</text>
+<rect class="hl-mod" x="52" y="929" width="26" height="15" rx="5"/><text class="lg" x="90" y="941">Third-party launch changes, 2024</text>
+<rect class="hl-add" x="52" y="955" width="26" height="15" rx="5"/><text class="lg" x="90" y="967">Added later: retry path, alarms</text>
+<path class="arr" d="M52 988H78" marker-end="url(#ah)"/><text class="lg" x="90" y="993">Call or data flow</text>
+<path class="arr dash" d="M52 1014H78" marker-end="url(#ah)"/><text class="lg" x="90" y="1019">Link, or files read nightly</text>
+<g class="badge"><circle cx="65" cy="1040" r="8"/><text class="bt11" x="65" y="1044" text-anchor="middle">!</text></g><text class="lg" x="90" y="1045">CloudWatch alarm</text>
+<rect class="tile k-fn" x="330" y="929" width="16" height="16" rx="4"/><text class="lg" x="356" y="941">Compute: Lambda</text>
+<rect class="tile k-db" x="330" y="955" width="16" height="16" rx="4"/><text class="lg" x="356" y="967">Database: DynamoDB</text>
+<rect class="tile k-stream" x="330" y="981" width="16" height="16" rx="4"/><text class="lg" x="356" y="993">Streaming: Kinesis, Firehose</text>
+<rect class="tile k-int" x="330" y="1007" width="16" height="16" rx="4"/><text class="lg" x="356" y="1019">Integration: AppSync, SQS</text>
+<rect class="tile k-store" x="330" y="1033" width="16" height="16" rx="4"/><text class="lg" x="356" y="1045">Storage: S3</text>
+<rect class="tile k-lake" x="330" y="1059" width="16" height="16" rx="4"/><text class="lg" x="356" y="1071">Data lake and batch jobs</text>
+<rect class="tile k-gate" x="330" y="1085" width="16" height="16" rx="4"/><text class="lg" x="356" y="1097">Gateway: portal sign-in</text></g>
+
+<!-- Alarms -->
+<g data-paths="retry load feedback"><rect class="cw" x="620" y="82" width="286" height="142" rx="10"/><text class="nm" x="640" y="106">CloudWatch alarms</text>
+<g class="badge"><circle cx="650" cy="126" r="6"/><text class="bt9" x="650" y="129" text-anchor="middle">!</text></g><text class="sb" x="664" y="130">Retry queue: oldest message &gt; 2,000 s</text>
+<g class="badge"><circle cx="650" cy="144" r="6"/><text class="bt9" x="650" y="147" text-anchor="middle">!</text></g><text class="sb" x="664" y="148">Final DLQ: any message</text>
+<g class="badge"><circle cx="650" cy="162" r="6"/><text class="bt9" x="650" y="165" text-anchor="middle">!</text></g><text class="sb" x="664" y="166">Kinesis: iterator age &gt; 1 hour</text>
+<g class="badge"><circle cx="650" cy="180" r="6"/><text class="bt9" x="650" y="183" text-anchor="middle">!</text></g><text class="sb" x="664" y="184">Forwarder: iterator age &gt; 5 minutes</text>
+<g class="badge"><circle cx="650" cy="198" r="6"/><text class="bt9" x="650" y="201" text-anchor="middle">!</text></g><text class="sb" x="664" y="202">Firehose: data freshness &gt; 15 minutes</text></g>
+
+<!-- AppSync and the Lambda column -->
+<g data-paths="serve feedback"><rect class="tile k-int" x="642" y="402" width="56" height="56" rx="11"/><text class="gt" x="670" y="436" text-anchor="middle">{ }</text><text class="nm" x="670" y="474" text-anchor="middle">AWS AppSync</text><text class="sb" x="670" y="488" text-anchor="middle">GraphQL API</text></g>
+<g data-paths="serve feedback"><path class="arr" d="M698 430H760M760 270V1160"/><path class="arr" d="M760 590H852" marker-end="url(#ah)"/></g>
+<g data-paths="serve"><path class="arr" d="M760 270H852" marker-end="url(#ah)"/><path class="arr" d="M760 390H852" marker-end="url(#ah)"/><path class="arr" d="M760 850H852" marker-end="url(#ah)"/><path class="arr" d="M760 950H852" marker-end="url(#ah)"/><path class="arr" d="M760 1055H852" marker-end="url(#ah)"/><path class="arr" d="M760 1160H852" marker-end="url(#ah)"/><text class="el" x="752" y="720" text-anchor="end">invokes</text></g>
+<g data-paths="serve"><rect class="tile k-fn" x="852" y="242" width="56" height="56" rx="11"/><text class="gt" x="880" y="276" text-anchor="middle">fn</text><text class="nm" x="880" y="314" text-anchor="middle">GetSelectionGapCounts</text><text class="sb" x="880" y="328" text-anchor="middle">Lambda</text></g>
+<g data-paths="serve feedback"><rect class="tile k-fn" x="852" y="362" width="56" height="56" rx="11"/><text class="gt" x="880" y="396" text-anchor="middle">fn</text><text class="nm" x="880" y="434" text-anchor="middle">GetSelectionGaps</text><text class="sb" x="880" y="448" text-anchor="middle">Lambda</text></g>
+<g data-paths="serve feedback"><rect class="tile k-fn" x="852" y="562" width="56" height="56" rx="11"/><text class="gt" x="880" y="596" text-anchor="middle">fn</text><text class="nm" x="880" y="634" text-anchor="middle">SubmitBulkFeedback</text><text class="sb" x="880" y="648" text-anchor="middle">Lambda</text></g>
+<g data-paths="serve"><rect class="tile k-fn" x="852" y="822" width="56" height="56" rx="11"/><text class="gt" x="880" y="856" text-anchor="middle">fn</text><text class="nm" x="880" y="894" text-anchor="middle">GenerateBulkTemplate</text><text class="sb" x="880" y="908" text-anchor="middle">Lambda</text></g>
+<g data-paths="serve"><rect class="tile k-fn" x="852" y="922" width="56" height="56" rx="11"/><text class="gt" x="880" y="956" text-anchor="middle">fn</text><text class="nm" x="880" y="994" text-anchor="middle">GetProductData</text><text class="sb" x="880" y="1008" text-anchor="middle">Lambda</text></g>
+<g data-paths="serve"><rect class="hl-mod" x="768" y="1019" width="466" height="104" rx="12"/><rect class="tile k-fn" x="852" y="1027" width="56" height="56" rx="11"/><text class="gt" x="880" y="1061" text-anchor="middle">fn</text><text class="nm" x="880" y="1099" text-anchor="middle">GetIncompleteGaps</text><text class="sb" x="880" y="1113" text-anchor="middle">Lambda</text><rect class="tile k-fn" x="1112" y="1027" width="56" height="56" rx="11"/><text class="gt" x="1140" y="1061" text-anchor="middle">fn</text><text class="nm" x="1140" y="1099" text-anchor="middle">PrefillListings</text><text class="sb" x="1140" y="1113" text-anchor="middle">Lambda</text></g>
+<g data-paths="serve"><rect class="tile k-fn" x="852" y="1132" width="56" height="56" rx="11"/><text class="gt" x="880" y="1166" text-anchor="middle">fn</text><text class="nm" x="880" y="1204" text-anchor="middle">GetListingsItem</text><text class="sb" x="880" y="1218" text-anchor="middle">Lambda</text></g>
+
+<!-- The two tables and the reads lane -->
+<g data-paths="serve load retry feedback"><rect class="tile k-db" x="1152" y="402" width="56" height="56" rx="11"/><g class="gl"><ellipse cx="1180" cy="420" rx="13" ry="4.5"/><path d="M1167 420V440A13 4.5 0 0 0 1193 440V420"/><path d="M1167 430A13 4.5 0 0 0 1193 430"/></g><text class="nm" x="1180" y="474" text-anchor="middle">SelectionGaps</text><text class="sb" x="1180" y="488" text-anchor="middle">DynamoDB table</text></g>
+<g data-paths="serve feedback"><rect class="tile k-db" x="1152" y="562" width="56" height="56" rx="11"/><g class="gl"><ellipse cx="1180" cy="580" rx="13" ry="4.5"/><path d="M1167 580V600A13 4.5 0 0 0 1193 600V580"/><path d="M1167 590A13 4.5 0 0 0 1193 590"/></g><text class="nm" x="1216" y="584">SelectionGapFeedback</text><text class="sb" x="1216" y="598">DynamoDB table · stream on</text></g>
+<g data-paths="serve feedback"><path class="arr" d="M1152 430H1060M1152 578H1060M1060 390V578"/><path class="arr" d="M1060 390H908" marker-end="url(#ah)"/><text class="el" x="984" y="382" text-anchor="middle">reads, hides rejected</text></g>
+<g data-paths="serve"><path class="arr" d="M1060 270V390M1060 578V1043"/><path class="arr" d="M1060 270H908" marker-end="url(#ah)"/><path class="arr" d="M1060 838H908" marker-end="url(#ah)"/><path class="arr" d="M1060 1043H908" marker-end="url(#ah)"/><text class="el" x="984" y="262" text-anchor="middle">reads</text><text class="el" x="984" y="830" text-anchor="middle">reads, skips rejected</text><text class="el" x="984" y="1035" text-anchor="middle">reads</text></g>
+<g data-paths="serve feedback"><path class="arr" d="M908 600H1152" marker-end="url(#ah)"/><text class="el" x="984" y="592" text-anchor="middle">conditional put, if new</text></g>
+<g data-paths="serve feedback"><path class="arr" d="M908 612H1000V690H1600" marker-end="url(#ah)"/><text class="el" x="1420" y="682" text-anchor="middle">tells the upstream team · Beta only</text><circle class="ext" cx="1640" cy="690" r="40"/><text class="ct" x="1640" y="687" text-anchor="middle">Gap feedback</text><text class="ct" x="1640" y="701" text-anchor="middle">API</text></g>
+
+<!-- Nightly load -->
+<g data-paths="load retry feedback"><rect class="tile k-fn" x="1152" y="102" width="56" height="56" rx="11"/><text class="gt" x="1180" y="136" text-anchor="middle">fn</text><text class="nm" x="1144" y="126" text-anchor="end">PrepareSelectionGaps</text><text class="sb" x="1144" y="140" text-anchor="end">Lambda</text></g>
+<g data-paths="load feedback"><rect class="tile k-stream" x="1452" y="102" width="56" height="56" rx="11"/><g class="gl"><path d="M1465 122q5 -5 10 0t10 0t10 0M1465 130q5 -5 10 0t10 0t10 0M1465 138q5 -5 10 0t10 0t10 0"/></g><text class="nm" x="1480" y="174" text-anchor="middle">SelectionGapUpdates</text><text class="sb" x="1480" y="188" text-anchor="middle">Kinesis Data Stream</text><g class="badge"><circle cx="1506" cy="104" r="8"/><text class="bt11" x="1506" y="108" text-anchor="middle">!</text></g></g>
+<g data-paths="load feedback"><path class="arr" d="M1452 122H1208" marker-end="url(#ah)"/><text class="el" x="1330" y="114" text-anchor="middle">batches of 500</text></g>
+<g data-paths="load retry feedback"><path class="arr" d="M1180 158V402" marker-end="url(#ah)"/><text class="el" x="1170" y="262" text-anchor="end">put / delete</text><text class="el" x="1170" y="276" text-anchor="end">25 per call</text></g>
+
+<!-- Retry path -->
+<g data-paths="retry"><path class="arr" d="M1208 146H1320V252" marker-end="url(#ah)"/><text class="el" x="1312" y="198" text-anchor="end">refused twice:</text><text class="el" x="1312" y="212" text-anchor="end">parks the items</text></g>
+<g data-paths="retry"><rect class="tile k-int" x="1292" y="252" width="56" height="56" rx="11"/><g class="gl"><rect x="1303" y="273" width="8" height="14" rx="1.5"/><rect x="1313" y="273" width="8" height="14" rx="1.5"/><rect x="1323" y="273" width="8" height="14" rx="1.5"/><path d="M1334 275L1338 280L1334 285"/></g><text class="nm" x="1290" y="276" text-anchor="end">Retry Queue</text><text class="sb" x="1290" y="290" text-anchor="end">SQS</text><g class="badge"><circle cx="1346" cy="254" r="8"/><text class="bt11" x="1346" y="258" text-anchor="middle">!</text></g></g>
+<g data-paths="retry"><path class="arr" d="M1320 308V402" marker-end="url(#ah)"/><text class="el" x="1330" y="352">batch 10</text><text class="el" x="1330" y="366">2 at a time</text></g>
+<g data-paths="retry"><rect class="hl-add" x="1268" y="394" width="104" height="102" rx="12"/><rect class="tile k-fn" x="1292" y="402" width="56" height="56" rx="11"/><text class="gt" x="1320" y="436" text-anchor="middle">fn</text><text class="nm" x="1320" y="474" text-anchor="middle">RetryLambda</text><text class="sb" x="1320" y="488" text-anchor="middle">Lambda</text></g>
+<g data-paths="retry"><path class="arr" d="M1292 430H1208" marker-end="url(#ah)"/><text class="el" x="1240" y="422" text-anchor="middle">rewrites</text></g>
+<g data-paths="retry"><path class="arr" d="M1348 280H1452" marker-end="url(#ah)"/><text class="el" x="1395" y="272" text-anchor="middle">after 5 tries</text></g>
+<g data-paths="retry"><rect class="hl-add" x="1438" y="244" width="84" height="104" rx="12"/><rect class="tile k-int" x="1452" y="252" width="56" height="56" rx="11"/><g class="gl"><rect x="1463" y="273" width="8" height="14" rx="1.5"/><rect x="1473" y="273" width="8" height="14" rx="1.5"/><rect x="1483" y="273" width="8" height="14" rx="1.5"/><path d="M1494 275L1498 280L1494 285"/></g><text class="nm" x="1480" y="324" text-anchor="middle">Final DLQ</text><text class="sb" x="1480" y="338" text-anchor="middle">SQS · 14 days</text><g class="badge"><circle cx="1506" cy="254" r="8"/><text class="bt11" x="1506" y="258" text-anchor="middle">!</text></g></g>
+
+<!-- Feedback loop -->
+<g data-paths="feedback"><path class="arr" d="M1180 618V732" marker-end="url(#ah)"/><text class="el" x="1190" y="652">DynamoDB Stream</text><text class="el" x="1190" y="666">INSERT only</text></g>
+<g data-paths="feedback"><rect class="tile k-fn" x="1152" y="732" width="56" height="56" rx="11"/><text class="gt" x="1180" y="766" text-anchor="middle">fn</text><text class="nm" x="1180" y="804" text-anchor="middle">ForwardFeedback</text><text class="sb" x="1180" y="818" text-anchor="middle">Lambda</text><g class="badge"><circle cx="1206" cy="734" r="8"/><text class="bt11" x="1206" y="738" text-anchor="middle">!</text></g></g>
+<g data-paths="feedback"><path class="arr" d="M1208 760H1297" marker-end="url(#ah)"/><text class="el" x="1252" y="752" text-anchor="middle">PutRecordBatch</text></g>
+<g data-paths="feedback"><rect class="tile k-stream" x="1297" y="732" width="56" height="56" rx="11"/><g class="gl"><path d="M1311 751H1339L1329 763V773H1321V763Z"/></g><g class="gf"><circle cx="1317" cy="743" r="2"/><circle cx="1325" cy="743" r="2"/><circle cx="1333" cy="743" r="2"/></g><text class="nm" x="1325" y="804" text-anchor="middle">SelectionGapFeedback</text><text class="sb" x="1325" y="818" text-anchor="middle">Kinesis Data Firehose</text><g class="badge"><circle cx="1351" cy="734" r="8"/><text class="bt11" x="1351" y="738" text-anchor="middle">!</text></g></g>
+<g data-paths="feedback"><path class="arr" d="M1353 760H1447" marker-end="url(#ah)"/><text class="el" x="1400" y="752" text-anchor="middle">file ≤ 5 min</text></g>
+<g data-paths="feedback"><rect class="tile k-store" x="1447" y="732" width="56" height="56" rx="11"/><g class="gl"><ellipse cx="1475" cy="752" rx="13" ry="4"/><path d="M1462 752L1465 771A10 3.5 0 0 0 1485 771L1488 752"/></g><text class="nm" x="1475" y="804" text-anchor="middle">Feedback files</text><text class="sb" x="1475" y="818" text-anchor="middle">S3 bucket</text></g>
+<g data-paths="feedback"><path class="arr dash" d="M1503 760H1850V528" marker-end="url(#ah)"/><text class="el" x="1740" y="752" text-anchor="middle">read nightly</text></g>
+
+<!-- Services other teams own -->
+<g data-paths="serve"><path class="arr" d="M908 862H1600" marker-end="url(#ah)"/><text class="el" x="1300" y="854" text-anchor="middle">spreadsheet</text><circle class="ext" cx="1640" cy="862" r="40"/><text class="ct" x="1640" y="859" text-anchor="middle">Spreadsheet</text><text class="ct" x="1640" y="873" text-anchor="middle">service</text></g>
+<g data-paths="serve"><path class="arr" d="M908 950H1600" marker-end="url(#ah)"/><text class="el" x="1300" y="942" text-anchor="middle">title, image, page link</text><circle class="ext" cx="1640" cy="950" r="40"/><text class="ct" x="1640" y="947" text-anchor="middle">Product</text><text class="ct" x="1640" y="961" text-anchor="middle">data API</text></g>
+<g data-paths="serve"><path class="arr" d="M908 1067H1112" marker-end="url(#ah)"/><text class="el" x="1010" y="1059" text-anchor="middle">incomplete gaps</text></g>
+<g data-paths="serve"><path class="arr" d="M1168 1055H1600" marker-end="url(#ah)"/><text class="el" x="1400" y="1047" text-anchor="middle">pre-filled spreadsheet</text><circle class="ext" cx="1640" cy="1055" r="40"/><text class="ct" x="1640" y="1052" text-anchor="middle">Listing</text><text class="ct" x="1640" y="1066" text-anchor="middle">prefill</text></g>
+<g data-paths="serve"><path class="arr" d="M908 1160H1600" marker-end="url(#ah)"/><text class="el" x="1300" y="1152" text-anchor="middle">listing attributes</text><circle class="ext" cx="1640" cy="1160" r="40"/><text class="ct" x="1640" y="1157" text-anchor="middle">Listings</text><text class="ct" x="1640" y="1171" text-anchor="middle">API</text></g>
+
+<!-- Data lake and the nightly batch job -->
+<g data-paths="load feedback"><rect class="hl-mod" x="1626" y="62" width="130" height="156" rx="12"/><rect class="tile k-lake" x="1662" y="102" width="56" height="56" rx="11"/><g class="gl"><circle cx="1690" cy="130" r="12"/><path d="M1690 130V123M1690 130H1696"/></g><text class="nm" x="1690" y="174" text-anchor="middle">Nightly batch job</text><text class="sb" x="1690" y="188" text-anchor="middle">1P and 3P gaps</text><text class="sb" x="1690" y="202" text-anchor="middle">Prod and Gamma</text></g>
+<g data-paths="load feedback"><path class="arr" d="M1662 130H1508" marker-end="url(#ah)"/><text class="el" x="1585" y="110" text-anchor="middle">Write /</text><text class="el" x="1585" y="122" text-anchor="middle">Exclude</text></g>
+<g data-paths="load feedback"><path class="arr" d="M1822 100H1800M1822 240H1800M1822 370H1800M1800 100V370"/><path class="arr" d="M1800 130H1718" marker-end="url(#ah)"/><text class="el" x="1794" y="300" text-anchor="end">joined nightly</text></g>
+<g data-paths="load"><g class="person"><circle cx="1850" cy="18" r="8"/><path d="M1836 46C1836 31 1864 31 1864 46Z"/></g><text class="sb" x="1876" y="36">Upstream data team</text><path class="arr" d="M1850 50V72" marker-end="url(#ah)"/></g>
+<g data-paths="load"><rect class="tile k-lake" x="1822" y="72" width="56" height="56" rx="11"/><g class="gl"><rect x="1836" y="90" width="28" height="20" rx="2"/><path d="M1836 97H1864M1836 104H1864M1845.3 90V110M1854.7 90V110"/></g><text class="nm" x="1886" y="92">Selection gaps</text><text class="sb" x="1886" y="106">data lake table</text><text class="sb" x="1886" y="120">from the upstream team</text></g>
+<g data-paths="load"><rect class="tile k-lake" x="1822" y="212" width="56" height="56" rx="11"/><g class="gl"><rect x="1836" y="230" width="28" height="20" rx="2"/><path d="M1836 237H1864M1836 244H1864M1845.3 230V250M1854.7 230V250"/></g><text class="nm" x="1886" y="236">Offers, catalog, demand</text><text class="sb" x="1886" y="250">data lake tables</text></g>
+<g data-paths="load feedback"><rect class="tile k-lake" x="1822" y="342" width="56" height="56" rx="11"/><g class="gl"><rect x="1836" y="360" width="28" height="20" rx="2"/><path d="M1836 367H1864M1836 374H1864M1845.3 360V380M1854.7 360V380"/></g><text class="nm" x="1886" y="362">Feedback</text><text class="sb" x="1886" y="376">data lake table</text><text class="sb" x="1886" y="390">UI and manual feedback</text></g>
+<g data-paths="feedback"><rect class="tile k-lake" x="1822" y="472" width="56" height="56" rx="11"/><g class="gl"><circle cx="1850" cy="500" r="12"/><path d="M1850 500V493M1850 500H1856"/></g><text class="nm" x="1886" y="496">Copy job</text><text class="sb" x="1886" y="510">Scala · nightly</text></g>
+<g data-paths="feedback"><path class="arr" d="M1850 472V398" marker-end="url(#ah)"/><text class="el" x="1842" y="440" text-anchor="end">appends</text></g>
+</svg>
+      </div>
+      <figcaption>Requests enter on the left. The nightly load runs right to left across the top. The feedback loop runs left to right through the middle, then back out to the data lake. Drag to move around; use the buttons to zoom or highlight one path.</figcaption>
+    </figure>
+
+    <div class="cols">
+      <section aria-labelledby="h-how">
+        <h2 id="h-how">How it works</h2>
+        <ol>
+          <li><strong>A brand's request.</strong> A brand owner reaches the EBS website from links in Seller Central or Vendor Central, which a gating service turns on per account. A portal gateway signs them in and calls AppSync, authenticated with IAM.</li>
+          <li><strong>One Lambda per operation.</strong> AppSync invokes one Lambda for each GraphQL operation. Every read is one brand in one marketplace, at most 1,000 gaps, from a single DynamoDB partition.</li>
+          <li><strong>Services other teams own.</strong> Spreadsheets, product data, listing prefill and listing attributes come from partner services, drawn as circles on the right.</li>
+          <li><strong>The nightly load, right to left.</strong> A nightly batch job joins the upstream gap data with offer, catalog, demand and feedback tables, and writes about 17 million US records a night to a Kinesis stream. PrepareSelectionGaps reads it in batches of 500 and writes to DynamoDB, 25 items per call.</li>
+          <li><strong>The retry path.</strong> When DynamoDB throttles a batch write, PrepareSelectionGaps retries the refused items twice, then parks them on an SQS retry queue. RetryLambda drains the queue slowly, two batches at a time. A message that fails five times moves to a final DLQ.</li>
+          <li><strong>The feedback loop.</strong> A brand's rejection is written once, with a conditional put. The table's stream feeds a forwarder Lambda, Firehose lands the records in S3 within five minutes, and a nightly Scala copy job appends them to the feedback table in the data lake. The next nightly load then deletes the gap.</li>
+          <li><strong>One copy per region.</strong> NA, EU and FE each run the whole backend, with no shared data.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="h-decisions">
+        <h2 id="h-decisions">Design decisions</h2>
+        <ul>
+          <li><strong>Throttled writes are parked, not dropped.</strong> Nothing DynamoDB refuses is lost. It waits on the retry queue and is written again at a rate the table can take.</li>
+          <li><strong>Anything in the final DLQ is a bug.</strong> Five tries are enough to ride out throttling, so a single message there raises an alarm. Messages are kept for 14 days.</li>
+          <li><strong>The queue alarm comes from a load test.</strong> In a 17-million-record load test the retry queue's oldest message peaked at about 600 seconds on average and 1,200 at worst, so the alarm fires at 2,000.</li>
+          <li><strong>Rejected gaps disappear at once.</strong> The read Lambdas check the feedback table and hide or skip rejected gaps, without waiting for the nightly load to delete them.</li>
+          <li><strong>One partition per brand and marketplace.</strong> A brand's gaps sit together, so sorting, filtering and pagination all run on the server.</li>
+          <li><strong>Every stage that can fall behind has an alarm.</strong> The Kinesis stream, the forwarder and Firehose each alarm on how far behind they are, alongside the two queues.</li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="settings" aria-labelledby="h-settings">
+      <h2 id="h-settings">Retry path settings</h2>
+      <p>The numbers beside the retry path on the diagram.</p>
+      <div class="tbl">
+        <table>
+          <thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead>
+          <tbody>
+            <tr><td>Retries in PrepareSelectionGaps</td><td>2, then the refused items are parked on the retry queue</td></tr>
+            <tr><td>Items in one retry message</td><td>Up to 25, one <code>BatchWriteItem</code> call</td></tr>
+            <tr><td>RetryLambda trigger</td><td>Batches of 10 messages, at most 2 running at once</td></tr>
+            <tr><td>Visibility timeout</td><td>6 minutes: 6 &times; the 60-second Lambda timeout</td></tr>
+            <tr><td>Tries before the final DLQ</td><td>5 (the queue's <code>maxReceiveCount</code>)</td></tr>
+            <tr><td>Final DLQ retention</td><td>14 days</td></tr>
+            <tr><td>Kinesis trigger, on failure</td><td>When a batch is given up on, a record of its shard and sequence numbers goes to the final DLQ</td></tr>
+            <tr><td>Retry queue alarm</td><td>Oldest message over 2,000 s. The load test peaked at 600 s on average and 1,200 s at worst.</td></tr>
+            <tr><td>Final DLQ alarm</td><td>1 or more messages</td></tr>
+            <tr><td>Kinesis stream</td><td>8 shards, 48-hour retention, read in batches of 500</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>An architecture diagram from <a href="/experience">Manraj Singh's portfolio</a>. Also see the <a href="/designs/ticket-assist.html">Ticket Assist architecture</a>.</p>
+  </footer>
+</div>
+<script src="/designs/board.js"></script>
+</body>
+</html>

@@ -136,6 +136,17 @@ collide them, and would also throw away the ordering described above.
 - `knowledgeDoc` is a filename stem in `knowledge/`, set only for the three
   projects that already have a deep-dive document. Omit it elsewhere rather
   than nulling it, so the seam stays unambiguous.
+- `diagram` is set only on `ticket-assist` and `explore-brand-selection`, the two
+  projects with an architecture page in `web/public/designs`. It renders an
+  "Architecture diagram" link under the tags. `href` must be
+  `/designs/<name>.html`, extension included, and the file must ship
+  (`content/designs.node.test.ts`). Omit the key elsewhere.
+- The Explore Brand Selection page was redrawn from an internal Amazon diagram.
+  Every internal service, team, table and data-lake name on it is replaced with a
+  plain description ("nightly batch job", "portal gateway", "listings API").
+  Keep it that way when editing; the node test checks hashed names, so the
+  repo never spells them out. Everything on both pages is presented as live,
+  except Ticket Assist's customer chat, which the page marks as planned.
 - Numbers are quoted at the résumé's own precision — `~9,000 TPS`, not `9000`.
   The tilde is part of the claim.
 - On `keyword-search`, the AbortController bullet says a stale response "would

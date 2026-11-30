@@ -35,6 +35,7 @@ import type {
   Location,
   Proficiency,
   Profile,
+  ProjectDiagram,
   ProjectImage,
   ProjectItem,
   ProjectLink,
@@ -183,6 +184,25 @@ function metric(value: unknown, path: string): { label: string; value: string } 
   }
 }
 
+/**
+ * An architecture page is a static file in `web/public/designs`, so its link is
+ * a root-relative path that names the file, extension included. Without the
+ * `.html` the request misses the file and CloudFront's rewrite serves the app's
+ * `index.html` instead, which renders a page that is not the diagram, at 200,
+ * with no error anywhere. An absolute URL is refused for the reason a
+ * screenshot's is: these pages are part of this site, not links out of it.
+ */
+function projectDiagram(value: unknown, path: string): ProjectDiagram {
+  const raw = record(value, path)
+  const href = text(raw.href, `${path}.href`)
+
+  if (!/^\/designs\/[a-z0-9-]+\.html$/.test(href)) {
+    fail(`${path}.href`, 'a path to a page in web/public/designs, like "/designs/name.html"', href)
+  }
+
+  return { href, label: text(raw.label, `${path}.label`) }
+}
+
 function projectItem(value: unknown, path: string): ProjectItem {
   const raw = record(value, path)
 
@@ -196,6 +216,9 @@ function projectItem(value: unknown, path: string): ProjectItem {
 
   if (raw.metrics !== undefined) {
     project.metrics = filledList(raw.metrics, `${path}.metrics`, metric)
+  }
+  if (raw.diagram !== undefined) {
+    project.diagram = projectDiagram(raw.diagram, `${path}.diagram`)
   }
   if (raw.knowledgeDoc !== undefined) {
     project.knowledgeDoc = text(raw.knowledgeDoc, `${path}.knowledgeDoc`)

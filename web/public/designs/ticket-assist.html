@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- No-flash theme resolution, the same snippet and storage key as index.html. -->
+<script>
+  ;(function () {
+    try {
+      var stored = localStorage.getItem('theme')
+      if (stored !== 'light' && stored !== 'dark') {
+        stored = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+      }
+      document.documentElement.dataset.theme = stored
+    } catch (e) {
+      document.documentElement.dataset.theme = 'dark'
+    }
+  })()
+</script>
+<title>Ticket Assist architecture · Manraj Singh</title>
+<meta name="description" content="The AWS architecture behind Ticket Assist, a RAG assistant that drafts support replies: Step Functions ingestion into OpenSearch, hybrid search, rerank and Claude on Bedrock.">
+<meta name="author" content="Manraj Singh">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/designs/board.css">
+</head>
+<body>
+<div class="page">
+  <nav class="topbar" aria-label="Site">
+    <a class="back" href="/experience"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Back to experience</a>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch theme"><svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
+  </nav>
+
+  <main class="main">
+    <header class="intro">
+      <p class="eyebrow">Ansys · Retrieval-augmented generation on AWS</p>
+      <h1>Ticket Assist architecture</h1>
+      <p class="lede">Ticket Assist drafts replies to support tickets from internal runbooks, past tickets and product manuals, and posts each draft into Jira as an internal comment for an agent to review. Two layers share one OpenSearch index: ingestion keeps it in step with the documentation repo, and triage reads it. Customer chat is planned on the same index. Yellow and green mark what a design review changed and added.</p>
+    </header>
+
+    <div class="toolbar">
+      <div class="chips" role="group" aria-label="Highlight one layer">
+        <span class="tlabel">Highlight</span>
+        <button type="button" class="chip" data-focus="all" aria-pressed="true">Everything</button>
+        <button type="button" class="chip" data-focus="ingest" aria-pressed="false">Layer 1 · Ingestion</button>
+        <button type="button" class="chip" data-focus="triage" aria-pressed="false">Layer 2 · Triage</button>
+        <button type="button" class="chip" data-focus="chat" aria-pressed="false">Chat, planned</button>
+        <button type="button" class="chip" data-focus="fixes" aria-pressed="false">Design review</button>
+      </div>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button type="button" id="z-out" aria-label="Zoom out">&#8722;</button>
+        <button type="button" id="z-fit">Fit</button>
+        <button type="button" id="z-in" aria-label="Zoom in">+</button>
+        <button type="button" id="z-full">100%</button>
+        <output id="z-read" aria-live="polite">100%</output>
+      </div>
+    </div>
+
+    <figure class="board">
+      <div class="scroll" id="board" tabindex="0" aria-label="Architecture diagram. Drag or scroll to move around.">
+<svg id="hld" class="hld" viewBox="0 0 2160 1776" width="2160" height="1776" role="img" aria-label="Ticket Assist architecture on one board. Layer 1, ingestion: a merge in the GitHub repo makes GitHub Actions upload changed files to an S3 knowledge bucket; the upload of current.json starts a Step Functions workflow through EventBridge, where Planner compares hashes, a Distributed Map runs Prepare and Indexer per document, and Report posts a summary. The Indexer embeds chunks with Titan and writes the shared OpenSearch index. Layer 2, triage: when the AI label is added in Jira, an automation rule calls API Gateway, which starts a Step Functions workflow: CheckDuplicate, FetchTicket, Retrieve (hybrid search and rerank), Generate with Claude Sonnet, PostComment back to Jira as an internal comment, and MarkStatus. A Sweeper restarts missed tickets. Customer chat, planned, reads the same index with Claude Haiku and Guardrails. CloudWatch alarms reach email and Slack through SNS.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="region" x="556" y="30" width="1344" height="1706" rx="12"/>
+<text class="rg" x="576" y="54">AWS account · ca-central-1</text>
+<rect class="band" x="576" y="64" width="914" height="496" rx="10"/>
+<text class="rg" x="596" y="88">Layer 1 · Ingestion</text>
+<text class="stk" x="1475" y="88" text-anchor="end">TicketAssistIngestionStack · writes the index</text>
+<rect class="band" x="576" y="584" width="914" height="192" rx="10"/>
+<text class="rg" x="596" y="608">Shared by both layers</text>
+<text class="stk" x="596" y="624">TicketAssistOpenSearchStack · Amazon Bedrock</text>
+<rect class="band" x="576" y="806" width="914" height="484" rx="10"/>
+<text class="rg" x="596" y="856">Layer 2 · Triage</text>
+<text class="stk" x="1475" y="1283" text-anchor="end">TicketAssistTriageStack · reads the index</text>
+<rect class="band" x="1530" y="64" width="350" height="1226" rx="10"/>
+<text class="rg" x="1548" y="88">Monitoring</text>
+<text class="stk" x="1548" y="104">TicketAssistMonitoringStack</text>
+<rect class="band later" x="576" y="1308" width="1304" height="310" rx="10"/>
+<text class="rg" x="596" y="1332">Planned · Customer chat</text>
+<text class="stk" x="1862" y="1332" text-anchor="end">TicketAssistChatStack · designed, not built</text>
+<rect class="band" x="576" y="1634" width="1304" height="86" rx="10"/>
+<text class="rg" x="596" y="1682">Used by every stack</text>
+
+<!-- Layer 1: repo and upload -->
+<g data-paths="ingest">
+<g class="person"><circle cx="64" cy="136" r="8"/><path d="M50 164C50 149 78 149 78 164Z"/></g>
+<text class="nm" x="64" y="186" text-anchor="middle">Team member</text>
+<text class="sb" x="64" y="200" text-anchor="middle">opens a PR</text>
+<path class="arr" d="M82 150H120" marker-end="url(#ah)"/>
+</g>
+<g data-paths="ingest fixes">
+<rect class="bx" x="120" y="100" width="200" height="112" rx="8"/>
+<text class="nm" x="134" y="122">GitHub repo</text>
+<text class="sb" x="134" y="140">knowledge/ folder</text>
+<text class="sb" x="134" y="155">documents.json registry</text>
+<text class="sb" x="134" y="170">runbooks, past tickets</text>
+<rect class="chip-add" x="128" y="180" width="150" height="20" rx="5"/>
+<text class="sb" x="134" y="194">manuals in Git LFS</text>
+</g>
+<g data-paths="ingest">
+<path class="arr" d="M320 150H345" marker-end="url(#ah)"/>
+</g>
+<g data-paths="ingest fixes">
+<rect class="bx" x="345" y="100" width="180" height="143" rx="8"/>
+<text class="nm" x="359" y="122">GitHub Actions</text>
+<text class="sb" x="359" y="140">upload-knowledge.yml</text>
+<text class="sb" x="359" y="155">runs on merge to main</text>
+<text class="sb" x="359" y="170">validates, hashes files</text>
+<text class="sb" x="359" y="185">uploads changed files only</text>
+<text class="sb" x="359" y="200">OIDC role, no stored keys</text>
+<rect class="chip-add" x="353" y="210" width="140" height="20" rx="5"/>
+<text class="sb" x="359" y="224">one upload at a time</text>
+</g>
+<g data-paths="ingest">
+<rect class="bx" x="345" y="260" width="180" height="56" rx="8"/>
+<text class="nm" x="359" y="282">deploy.yml</text>
+<text class="sb" x="359" y="299">cdk deploy, path filters</text>
+</g>
+<g data-paths="ingest">
+<path class="arr" d="M525 136H620" marker-end="url(#ah)"/>
+</g>
+<g data-paths="ingest fixes">
+<rect class="shelf" x="620" y="100" width="630" height="70" rx="10"/>
+<rect class="tile k-store" x="630" y="107" width="22" height="22" rx="5"/>
+<g transform="translate(641 118) scale(0.42)"><g class="gl"><ellipse cx="0" cy="-8" rx="13" ry="4"/><path d="M-13 -8L-10 11A10 3.5 0 0 0 10 11L13 -8"/></g></g>
+<text class="nm" x="660" y="123">Knowledge bucket</text>
+<text class="sb" x="776" y="123">S3, versioned</text>
+<rect class="cell" x="626" y="134" width="160" height="30" rx="6"/>
+<rect class="cell add" x="792" y="134" width="136" height="30" rx="6"/>
+<rect class="cell" x="934" y="134" width="310" height="30" rx="6"/>
+<text class="sb" x="634" y="153">raw/ · current.json last</text>
+<text class="sb" x="800" y="153">runs/ · plan.json</text>
+<text class="sb" x="942" y="153">prepared/ · Markdown</text>
+</g>
+
+<!-- Layer 1: the ingestion workflow -->
+<g data-paths="ingest">
+<path class="arr" d="M680 170V272" marker-end="url(#ah)"/>
+<text class="el" x="688" y="200">Object Created</text>
+<text class="el" x="688" y="213">current.json</text>
+<rect class="tile k-int" x="652" y="272" width="56" height="56" rx="11"/>
+<g transform="translate(680 300)"><g class="gl"><path d="M3 -14L-8 2H-1L-4 14L8 -3H1Z"/></g></g>
+<text class="nm" x="680" y="344" text-anchor="middle">EventBridge rule</text>
+<text class="sb" x="680" y="358" text-anchor="middle">S3 event</text>
+<rect class="tile k-int" x="652" y="392" width="56" height="56" rx="11"/>
+<g transform="translate(680 420)"><g class="gl"><circle cx="0" cy="0" r="12"/><path d="M0 0V-7M0 0H6"/></g></g>
+<text class="nm" x="680" y="464" text-anchor="middle">Scheduler</text>
+<text class="sb" x="680" y="478" text-anchor="middle">daily reconciliation</text>
+<path class="arr" d="M708 300H765" marker-end="url(#ah)"/>
+<text class="el" x="736" y="292" text-anchor="middle">starts</text>
+<path class="arr" d="M708 420H765" marker-end="url(#ah)"/>
+<text class="el" x="736" y="412" text-anchor="middle">daily</text>
+</g>
+<g data-paths="ingest">
+<rect class="wf" x="765" y="235" width="655" height="215" rx="12"/>
+<text class="wft" x="1410" y="441" text-anchor="end">Ingestion workflow · Step Functions</text>
+<g class="badge"><circle cx="1420" cy="236" r="8"/><text class="bt11" x="1420" y="240" text-anchor="middle">!</text></g>
+</g>
+<g data-paths="ingest fixes">
+<rect class="hl-add" x="935" y="280" width="300" height="150" rx="12"/>
+<text class="mapt" x="947" y="299">Distributed Map · one run per file</text>
+</g>
+<g data-paths="ingest">
+<rect class="step" x="795" y="327" width="110" height="56" rx="10"/>
+<text class="sn" x="850" y="348" text-anchor="middle">Planner</text>
+<text class="ss" x="850" y="363" text-anchor="middle">compares SHA-256</text>
+<text class="ss" x="850" y="376" text-anchor="middle">writes the plan</text>
+</g>
+<g data-paths="ingest fixes">
+<rect class="hl-mod" x="949" y="321" width="122" height="68" rx="12"/>
+<rect class="step" x="955" y="327" width="110" height="56" rx="10"/>
+<text class="sn" x="1010" y="348" text-anchor="middle">Prepare</text>
+<text class="ss" x="1010" y="363" text-anchor="middle">PDF → Markdown</text>
+<text class="ss" x="1010" y="376" text-anchor="middle">scrubs PII</text>
+</g>
+<g data-paths="ingest">
+<rect class="step" x="1105" y="327" width="110" height="56" rx="10"/>
+<text class="sn" x="1160" y="348" text-anchor="middle">Indexer</text>
+<text class="ss" x="1160" y="363" text-anchor="middle">chunks, embeds</text>
+<text class="ss" x="1160" y="376" text-anchor="middle">writes, saves hash</text>
+<rect class="step" x="1275" y="327" width="110" height="56" rx="10"/>
+<text class="sn" x="1330" y="353" text-anchor="middle">Report</text>
+<text class="ss" x="1330" y="368" text-anchor="middle">totals, failures</text>
+<path class="arr" d="M905 355H935" marker-end="url(#ah)"/>
+<path class="arr" d="M1065 355H1105" marker-end="url(#ah)"/>
+<path class="arr" d="M1235 355H1275" marker-end="url(#ah)"/>
+</g>
+<g data-paths="ingest">
+<path class="arr" d="M850 170V327" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text class="el" x="858" y="200">reads current.json</text>
+<text class="el" x="858" y="213">writes plan.json</text>
+<path class="arr" d="M1010 170V327" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text class="el" x="1018" y="200">file in,</text>
+<text class="el" x="1018" y="213">Markdown out</text>
+<path class="arr" d="M1160 327V170" marker-end="url(#ah)"/>
+<text class="el" x="1168" y="200">reads</text>
+<text class="el" x="1168" y="213">Markdown</text>
+</g>
+<g data-paths="ingest">
+<rect class="store" x="960" y="480" width="140" height="50" rx="8"/>
+<rect class="tile k-db" x="968" y="493" width="24" height="24" rx="6"/>
+<g transform="translate(980 505) scale(0.46)"><g class="gl"><ellipse cx="0" cy="-10" rx="13" ry="4.5"/><path d="M-13 -10V10A13 4.5 0 0 0 13 10V-10"/><path d="M-13 0A13 4.5 0 0 0 13 0"/></g></g>
+<text class="nm sm" x="999" y="502">documents</text>
+<text class="sb sm" x="999" y="517">hash per file</text>
+<path class="arr" d="M850 383V505H960" marker-end="url(#ah)"/>
+<text class="el" x="905" y="498" text-anchor="middle">reads hashes</text>
+<path class="arr" d="M1120 383V505H1100" marker-end="url(#ah)"/>
+<text class="el" x="1112" y="470" text-anchor="end">saves hash</text>
+</g>
+<g data-paths="ingest fixes">
+<rect class="hl-add" x="1272" y="474" width="157" height="62" rx="12"/>
+<rect class="store" x="1278" y="480" width="145" height="50" rx="8"/>
+<rect class="tile k-db" x="1286" y="493" width="24" height="24" rx="6"/>
+<g transform="translate(1298 505) scale(0.46)"><g class="gl"><ellipse cx="0" cy="-10" rx="13" ry="4.5"/><path d="M-13 -10V10A13 4.5 0 0 0 13 10V-10"/><path d="M-13 0A13 4.5 0 0 0 13 0"/></g></g>
+<text class="nm sm" x="1317" y="502">index lock</text>
+<text class="sb sm" x="1317" y="517">one run at a time</text>
+<path class="arr" d="M1350 450V480" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text class="el" x="1358" y="468">lease</text>
+</g>
+<g data-paths="ingest">
+<path class="arr" d="M1145 383V596H1012V680H978" marker-end="url(#ah)"/>
+<text class="el" x="1004" y="640" text-anchor="end">embeds chunks</text>
+<path class="arr" d="M1185 383V618" marker-end="url(#ah)"/>
+<text class="el" x="1193" y="604">bulk writes</text>
+</g>
+<g data-paths="ingest">
+<path class="arr" d="M1385 355H1582" marker-end="url(#ah)"/>
+<text class="el" x="1450" y="347" text-anchor="middle">run summary</text>
+</g>
+
+<!-- Shared: Titan and the OpenSearch domain -->
+<g data-paths="ingest triage chat">
+<rect class="tile k-ai" x="922" y="662" width="56" height="56" rx="11"/>
+<g transform="translate(950 690)"><g class="gl"><path d="M0 -13C1.5 -4 4 -1.5 13 0C4 1.5 1.5 4 0 13C-1.5 4 -4 1.5 -13 0C-4 -1.5 -1.5 -4 0 -13Z"/></g></g>
+<text class="nm" x="912" y="687" text-anchor="end">Titan Embeddings V2</text>
+<text class="sb" x="912" y="701" text-anchor="end">Bedrock · 1,024 dims</text>
+<text class="sb" x="912" y="715" text-anchor="end">one model for both layers</text>
+</g>
+<g data-paths="ingest triage chat fixes">
+<rect class="osbox" x="1040" y="618" width="430" height="148" rx="12"/>
+<rect class="tile k-search" x="1054" y="630" width="34" height="34" rx="8"/>
+<g transform="translate(1071 647) scale(0.6)"><g class="gl"><circle cx="-3" cy="-3" r="9"/><path d="M3.5 3.5L12 12"/></g></g>
+<text class="nm" x="1098" y="645">OpenSearch domain</text>
+<text class="sb" x="1098" y="659">one index, one hybrid pipeline</text>
+<rect class="chip-mod" x="1050" y="672" width="236" height="17" rx="5"/>
+<text class="sb" x="1056" y="685">r6g.large × 3 data nodes, 3 AZs (was 2)</text>
+<rect class="chip-add" x="1050" y="688" width="226" height="17" rx="5"/>
+<text class="sb" x="1056" y="701">alias ticket-assist → ticket-assist-v1</text>
+<text class="sb" x="1056" y="717">pipeline ticket-assist-hybrid: 0.3 keyword, 0.7 vector</text>
+<text class="sb" x="1056" y="733">title ×2, content, embedding 1,024 HNSW, docId, docType, sourceUrl</text>
+<rect class="chip-add" x="1050" y="736" width="168" height="17" rx="5"/>
+<text class="sb" x="1056" y="749">+ product, release, audience</text>
+<g class="badge"><circle cx="1470" cy="619" r="8"/><text class="bt11" x="1470" y="623" text-anchor="middle">!</text></g>
+</g>
+
+<!-- Layer 2: Jira -->
+<g data-paths="triage chat">
+<rect class="bx strong" x="150" y="806" width="370" height="484" rx="8"/>
+<text class="nm" x="166" y="834">Jira Service Management</text>
+<text class="sb" x="166" y="848">Jira Cloud</text>
+<rect class="bx" x="166" y="868" width="338" height="56" rx="8"/>
+<text class="nm" x="180" y="891">Automation rule</text>
+<text class="sb" x="180" y="907">AI label added → Send web request</text>
+<rect class="bx" x="166" y="1006" width="338" height="60" rx="8"/>
+<text class="nm" x="180" y="1030">Ticket</text>
+<text class="sb" x="180" y="1046">summary, description, product, version</text>
+<rect class="bx" x="166" y="1230" width="338" height="48" rx="8"/>
+<text class="nm" x="180" y="1250">Internal comment</text>
+<text class="sb" x="180" y="1266">the draft for the agent, public: false</text>
+</g>
+<g data-paths="triage">
+<g class="person"><circle cx="64" cy="884" r="8"/><path d="M50 912C50 897 78 897 78 912Z"/></g>
+<text class="nm" x="64" y="934" text-anchor="middle">Ticketing team</text>
+<text class="sb" x="64" y="948" text-anchor="middle">adds the AI label</text>
+<path class="arr" d="M82 896H166" marker-end="url(#ah)"/>
+<g class="person"><circle cx="64" cy="1024" r="8"/><path d="M50 1052C50 1037 78 1037 78 1052Z"/></g>
+<text class="nm" x="64" y="1074" text-anchor="middle">Customer</text>
+<text class="sb" x="64" y="1088" text-anchor="middle">files a ticket</text>
+<path class="arr" d="M82 1036H166" marker-end="url(#ah)"/>
+<g class="person"><circle cx="64" cy="1240" r="8"/><path d="M50 1268C50 1253 78 1253 78 1268Z"/></g>
+<text class="nm" x="64" y="1290" text-anchor="middle">Agent</text>
+<text class="sb" x="64" y="1304" text-anchor="middle">reviews, sends reply</text>
+<path class="arr" d="M82 1254H166" marker-end="url(#ah)" marker-start="url(#ah)"/>
+</g>
+
+<!-- Layer 2: API Gateway and the Sweeper -->
+<g data-paths="triage">
+<path class="arr" d="M520 896H652" marker-end="url(#ah)"/>
+<text class="el" x="612" y="888" text-anchor="middle">web request</text>
+<text class="el" x="612" y="912" text-anchor="middle">key + secret</text>
+<rect class="tile k-int" x="652" y="868" width="56" height="56" rx="11"/>
+<g transform="translate(680 896)"><text class="gt gt-s" x="0" y="5" text-anchor="middle">API</text></g>
+<text class="nm" x="680" y="946" text-anchor="middle">API Gateway</text>
+<text class="sb" x="680" y="960" text-anchor="middle">WAF, authorizer</text>
+<rect class="tile k-fn" x="694" y="910" width="24" height="24" rx="6"/>
+<text class="gt" x="706" y="926" text-anchor="middle" style="font-size:10px">fn</text>
+<g class="badge"><circle cx="706" cy="870" r="8"/><text class="bt11" x="706" y="874" text-anchor="middle">!</text></g>
+<path class="arr" d="M708 896H805" marker-end="url(#ah)"/>
+<text class="el" x="756" y="888" text-anchor="middle">starts run</text>
+</g>
+<g data-paths="triage fixes">
+<rect class="hl-add" x="642" y="998" width="150" height="226" rx="12"/>
+<rect class="tile k-fn" x="652" y="1008" width="56" height="56" rx="11"/>
+<g transform="translate(680 1036)"><text class="gt" x="0" y="6" text-anchor="middle">fn</text></g>
+<text class="nm" x="718" y="1033">Sweeper</text>
+<text class="sb" x="718" y="1047">JQL check</text>
+<rect class="tile k-int" x="652" y="1158" width="56" height="56" rx="11"/>
+<g transform="translate(680 1186)"><g class="gl"><circle cx="0" cy="0" r="12"/><path d="M0 0V-7M0 0H6"/></g></g>
+<text class="nm" x="718" y="1183">Scheduler</text>
+<text class="sb" x="718" y="1197">every 15 min</text>
+<path class="arr" d="M680 1158V1064" marker-end="url(#ah)"/>
+<path class="arr" d="M652 1036H520" marker-end="url(#ah)"/>
+<text class="el" x="612" y="1028" text-anchor="middle">JQL search</text>
+<path class="arr" d="M690 1008V981H780V911H805" marker-end="url(#ah)"/>
+<text class="el" x="742" y="995" text-anchor="middle">missed runs</text>
+</g>
+
+<!-- Layer 2: the triage workflow -->
+<g data-paths="triage">
+<path class="wf" d="M790 846H1350V1246H790V1141H1215V941H790Z"/>
+<text class="wft" x="802" y="1236">Triage workflow · Step Functions Standard</text>
+<g class="badge"><circle cx="1350" cy="847" r="8"/><text class="bt11" x="1350" y="851" text-anchor="middle">!</text></g>
+</g>
+<g data-paths="triage fixes">
+<rect class="chip-add" x="1064" y="1224" width="92" height="17" rx="5"/>
+<text class="sb" x="1110" y="1236" text-anchor="middle">10-min timeout</text>
+</g>
+<g data-paths="triage">
+<rect class="step" x="805" y="868" width="110" height="56" rx="10"/>
+<text class="sn" x="860" y="889" text-anchor="middle">CheckDuplicate</text>
+<text class="ss" x="860" y="904" text-anchor="middle">run, stop or</text>
+<text class="ss" x="860" y="917" text-anchor="middle">take over</text>
+<rect class="step" x="945" y="868" width="110" height="56" rx="10"/>
+<text class="sn" x="1000" y="889" text-anchor="middle">FetchTicket</text>
+<text class="ss" x="1000" y="904" text-anchor="middle">Jira GET issue</text>
+<text class="ss" x="1000" y="917" text-anchor="middle">+ product, version</text>
+<g class="badge"><circle cx="1055" cy="869" r="8"/><text class="bt11" x="1055" y="873" text-anchor="middle">!</text></g>
+</g>
+<g data-paths="triage fixes">
+<rect class="hl-mod" x="1079" y="862" width="122" height="68" rx="12"/>
+<rect class="step" x="1085" y="868" width="110" height="56" rx="10"/>
+<text class="sn" x="1140" y="889" text-anchor="middle">Retrieve</text>
+<text class="ss" x="1140" y="904" text-anchor="middle">hybrid top 20</text>
+<text class="ss" x="1140" y="917" text-anchor="middle">rerank, gate</text>
+</g>
+<g data-paths="triage">
+<rect class="step" x="1225" y="868" width="110" height="56" rx="10"/>
+<text class="sn" x="1280" y="889" text-anchor="middle">Generate</text>
+<text class="ss" x="1280" y="904" text-anchor="middle">Sonnet 5.5 draft</text>
+<text class="ss" x="1280" y="917" text-anchor="middle">cites [S1] labels</text>
+<g class="badge"><circle cx="1335" cy="869" r="8"/><text class="bt11" x="1335" y="873" text-anchor="middle">!</text></g>
+<rect class="step" x="1225" y="1158" width="110" height="56" rx="10"/>
+<text class="sn" x="1280" y="1179" text-anchor="middle">PostComment</text>
+<text class="ss" x="1280" y="1194" text-anchor="middle">internal comment</text>
+<text class="ss" x="1280" y="1207" text-anchor="middle">saves comment ID</text>
+<g class="badge"><circle cx="1335" cy="1159" r="8"/><text class="bt11" x="1335" y="1163" text-anchor="middle">!</text></g>
+<rect class="step" x="805" y="1158" width="110" height="56" rx="10"/>
+<text class="sn" x="860" y="1179" text-anchor="middle">MarkStatus</text>
+<text class="ss" x="860" y="1194" text-anchor="middle">COMPLETED, or</text>
+<text class="ss" x="860" y="1207" text-anchor="middle">FAILED from Catch</text>
+<path class="arr" d="M915 896H945" marker-end="url(#ah)"/>
+<path class="arr" d="M1055 896H1085" marker-end="url(#ah)"/>
+<path class="arr" d="M1195 896H1225" marker-end="url(#ah)"/>
+<path class="arr" d="M1280 924V1158" marker-end="url(#ah)"/>
+<text class="el" x="1288" y="1046">draft</text>
+<path class="arr" d="M1225 1186H915" marker-end="url(#ah)"/>
+</g>
+<g data-paths="triage">
+<rect class="store" x="798" y="1016" width="125" height="50" rx="8"/>
+<rect class="tile k-db" x="806" y="1029" width="24" height="24" rx="6"/>
+<g transform="translate(818 1041) scale(0.46)"><g class="gl"><ellipse cx="0" cy="-10" rx="13" ry="4.5"/><path d="M-13 -10V10A13 4.5 0 0 0 13 10V-10"/><path d="M-13 0A13 4.5 0 0 0 13 0"/></g></g>
+<text class="nm sm" x="837" y="1038">ticket status</text>
+<text class="sb sm" x="837" y="1053">DynamoDB, TTL</text>
+<path class="arr" d="M860 924V1016" marker-end="url(#ah)"/>
+<text class="el" x="868" y="974">conditional put</text>
+<path class="arr" d="M860 1158V1066" marker-end="url(#ah)"/>
+<text class="el" x="868" y="1116">writes status</text>
+</g>
+<g data-paths="triage fixes">
+<rect class="hl-add" x="933" y="1011" width="135" height="60" rx="10"/>
+<rect class="store" x="938" y="1016" width="125" height="50" rx="8"/>
+<rect class="tile k-store" x="946" y="1029" width="24" height="24" rx="6"/>
+<g transform="translate(958 1041) scale(0.46)"><g class="gl"><ellipse cx="0" cy="-8" rx="13" ry="4"/><path d="M-13 -8L-10 11A10 3.5 0 0 0 10 11L13 -8"/></g></g>
+<text class="nm sm" x="977" y="1038">ticket text</text>
+<text class="sb sm" x="977" y="1053">S3 · 7 days</text>
+<path class="arr" d="M1000 924V1016" marker-end="url(#ah)"/>
+<text class="el" x="1008" y="974">writes ticket</text>
+<rect class="hl-add" x="1073" y="1011" width="135" height="60" rx="10"/>
+<rect class="store" x="1078" y="1016" width="125" height="50" rx="8"/>
+<rect class="tile k-ai" x="1086" y="1029" width="24" height="24" rx="6"/>
+<g transform="translate(1098 1041) scale(0.46)"><g class="gl"><path d="M-12 -8H5M-12 -1H1M-12 6H-3M10 -10V9M6 5L10 9L14 5"/></g></g>
+<text class="nm sm" x="1117" y="1038">Rerank</text>
+<text class="sb sm" x="1117" y="1053">top 20 → 5</text>
+<path class="arr" d="M1140 924V1016" marker-end="url(#ah)"/>
+<text class="el" x="1148" y="974">top 20</text>
+</g>
+<g data-paths="triage">
+<path class="arr" d="M1335 896H1397" marker-end="url(#ah)"/>
+<rect class="tile k-ai" x="1397" y="868" width="56" height="56" rx="11"/>
+<g transform="translate(1425 896)"><g class="gl"><path d="M0 -13C1.5 -4 4 -1.5 13 0C4 1.5 1.5 4 0 13C-1.5 4 -4 1.5 -13 0C-4 -1.5 -1.5 -4 0 -13Z"/></g></g>
+<text class="nm" x="1425" y="940" text-anchor="middle">Claude Sonnet 5.5</text>
+<text class="sb" x="1425" y="954" text-anchor="middle">Bedrock</text>
+</g>
+<g data-paths="triage">
+<path class="arr" d="M965 868V823H520" marker-end="url(#ah)"/>
+<text class="el" x="700" y="816" text-anchor="middle">GET issue</text>
+<path class="arr" d="M1280 1214V1268H520" marker-end="url(#ah)"/>
+<text class="el" x="960" y="1262" text-anchor="middle">POST internal comment, public: false</text>
+</g>
+<g data-paths="triage">
+<path class="arr" d="M1160 868V766" marker-end="url(#ah)"/>
+<text class="el" x="1168" y="826">hybrid search, top 20</text>
+<path class="arr" d="M1110 868V791H1022V700H978" marker-end="url(#ah)"/>
+<text class="el" x="1016" y="750" text-anchor="end">embeds ticket</text>
+</g>
+
+<!-- Monitoring -->
+<g data-paths="ingest triage chat">
+<rect class="tile k-sec" x="1552" y="122" width="56" height="56" rx="11"/>
+<g transform="translate(1580 150)"><g class="gl"><rect x="-10" y="-13" width="20" height="26" rx="2"/><path d="M-6 -6H6M-6 0H6M-6 6H2"/></g></g>
+<text class="nm" x="1618" y="147">CloudWatch Logs</text>
+<text class="sb" x="1618" y="161">Powertools JSON, 30 days</text>
+<rect class="tile k-sec" x="1552" y="217" width="56" height="56" rx="11"/>
+<g transform="translate(1580 245)"><g class="gl"><path d="M-12 8L-4 -2L3 4L12 -8"/></g><g class="gf"><circle cx="-12" cy="8" r="2.4"/><circle cx="12" cy="-8" r="2.4"/></g></g>
+<text class="nm" x="1618" y="242">X-Ray traces</text>
+<text class="sb" x="1618" y="256">ADOT, one per ticket</text>
+</g>
+<g data-paths="ingest">
+<rect class="tile k-int" x="1582" y="327" width="56" height="56" rx="11"/>
+<g transform="translate(1610 355)"><g class="gl"><path d="M-7 -7A10 10 0 0 0 -7 7M7 -7A10 10 0 0 1 7 7M-12 -11A16 16 0 0 0 -12 11M12 -11A16 16 0 0 1 12 11"/></g><g class="gf"><circle cx="0" cy="0" r="2.6"/></g></g>
+<text class="nm" x="1610" y="399" text-anchor="middle">ticket-assist-updates</text>
+<text class="sb" x="1610" y="413" text-anchor="middle">SNS · Slack only</text>
+<path class="arr" d="M1638 355H1935" marker-end="url(#ah)"/>
+<text class="el" x="1785" y="347" text-anchor="middle">summary</text>
+<rect class="bx" x="1935" y="327" width="195" height="56" rx="8"/>
+<text class="nm" x="1951" y="350">Slack</text>
+<text class="sb" x="1951" y="366">#ticket-assist-updates</text>
+</g>
+<g data-paths="ingest triage chat fixes">
+<rect class="cwbox" x="1548" y="440" width="314" height="370" rx="10"/>
+<text class="nm" x="1564" y="463">CloudWatch alarms</text>
+<g class="badge"><circle cx="1572" cy="484" r="6"/><text class="bt9" x="1572" y="487" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="488">Triage run failed or timed out</text>
+<g class="badge"><circle cx="1572" cy="505" r="6"/><text class="bt9" x="1572" y="508" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="509">Ingestion run failed</text>
+<g class="badge"><circle cx="1572" cy="526" r="6"/><text class="bt9" x="1572" y="529" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="530">Webhook 5XX, 5 in 5 minutes</text>
+<g class="badge"><circle cx="1572" cy="547" r="6"/><text class="bt9" x="1572" y="550" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="551">NoConfidentMatch above normal</text>
+<g class="badge"><circle cx="1572" cy="568" r="6"/><text class="bt9" x="1572" y="571" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="572">OpenSearch status red</text>
+<g class="badge"><circle cx="1572" cy="589" r="6"/><text class="bt9" x="1572" y="592" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="593">Free storage under 25%</text>
+<g class="badge"><circle cx="1572" cy="610" r="6"/><text class="bt9" x="1572" y="613" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="614">JVM memory pressure 95%</text>
+<rect class="chip-add" x="1564" y="627" width="146" height="18" rx="5"/>
+<text class="sb" x="1570" y="640">Added in design review</text>
+<g class="badge"><circle cx="1572" cy="660" r="6"/><text class="bt9" x="1572" y="663" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="664">Jira 401 or 403 (expired token)</text>
+<g class="badge"><circle cx="1572" cy="681" r="6"/><text class="bt9" x="1572" y="684" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="685">Bedrock throttles</text>
+<g class="badge"><circle cx="1572" cy="702" r="6"/><text class="bt9" x="1572" y="705" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="706">Lambda errors or throttles</text>
+<g class="badge"><circle cx="1572" cy="723" r="6"/><text class="bt9" x="1572" y="726" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="727">No triage runs in business hours</text>
+<g class="badge"><circle cx="1572" cy="744" r="6"/><text class="bt9" x="1572" y="747" text-anchor="middle">!</text></g>
+<text class="sb" x="1586" y="748">Index writes blocked, snapshot failed</text>
+<text class="sb" x="1564" y="788">All notify on ALARM and on OK</text>
+</g>
+<g data-paths="ingest triage chat">
+<path class="arr" d="M1610 810V862" marker-end="url(#ah)"/>
+<text class="el" x="1618" y="840">fire and recover</text>
+<rect class="tile k-int" x="1582" y="862" width="56" height="56" rx="11"/>
+<g transform="translate(1610 890)"><g class="gl"><path d="M-7 -7A10 10 0 0 0 -7 7M7 -7A10 10 0 0 1 7 7M-12 -11A16 16 0 0 0 -12 11M12 -11A16 16 0 0 1 12 11"/></g><g class="gf"><circle cx="0" cy="0" r="2.6"/></g></g>
+<text class="nm" x="1610" y="934" text-anchor="middle">ticket-assist-alerts</text>
+<text class="sb" x="1610" y="948" text-anchor="middle">SNS · email and Slack</text>
+<path class="arr" d="M1638 890H1935" marker-end="url(#ah)"/>
+<text class="el" x="1785" y="882" text-anchor="middle">alarm card</text>
+<path class="arr" d="M1638 900H1915V1010H1935" marker-end="url(#ah)"/>
+<text class="el" x="1785" y="917" text-anchor="middle">email</text>
+<rect class="bx" x="1935" y="862" width="195" height="56" rx="8"/>
+<text class="nm" x="1951" y="885">Slack</text>
+<text class="sb" x="1951" y="901">#ticket-assist-alerts</text>
+<rect class="bx" x="1935" y="982" width="195" height="56" rx="8"/>
+<text class="nm" x="1951" y="1005">Email</text>
+<text class="sb" x="1951" y="1021">the team list</text>
+</g>
+<g data-paths="ingest triage fixes">
+<rect class="slo" x="1548" y="990" width="314" height="104" rx="10"/>
+<text class="nm" x="1564" y="1013">Targets to measure</text>
+<text class="sb" x="1564" y="1035">95% of tickets drafted in 2 minutes</text>
+<text class="sb" x="1564" y="1053">Index updated 10 minutes after a merge</text>
+<text class="sb" x="1564" y="1071">NoConfidentMatch inside its weekly band</text>
+</g>
+
+<!-- Planned: customer chat -->
+<g data-paths="chat">
+<g class="person"><circle cx="64" cy="1414" r="8"/><path d="M50 1442C50 1427 78 1427 78 1442Z"/></g>
+<text class="nm" x="64" y="1464" text-anchor="middle">Customer</text>
+<text class="sb" x="64" y="1478" text-anchor="middle">asks in the app</text>
+<path class="arr dash" d="M82 1426H120" marker-end="url(#ah)"/>
+<rect class="bx" x="120" y="1398" width="360" height="56" rx="8"/>
+<text class="nm" x="136" y="1420">Customer app</text>
+<text class="sb" x="136" y="1437">product portal, signed in by SSO</text>
+<path class="arr dash" d="M480 1426H652" marker-end="url(#ah)"/>
+<text class="el" x="612" y="1418" text-anchor="middle">asks</text>
+<text class="el" x="612" y="1442" text-anchor="middle">streams back</text>
+</g>
+<g data-paths="chat">
+<rect class="tile k-int" x="652" y="1398" width="56" height="56" rx="11"/>
+<g transform="translate(680 1426)"><text class="gt gt-s" x="0" y="5" text-anchor="middle">API</text></g>
+<text class="nm" x="680" y="1476" text-anchor="middle">API Gateway</text>
+<text class="sb" x="680" y="1490" text-anchor="middle">Cognito JWT, streaming</text>
+</g>
+<g data-paths="chat fixes">
+<rect class="hl-add" x="689" y="1387" width="34" height="34" rx="8"/>
+<rect class="tile k-sec" x="694" y="1392" width="24" height="24" rx="6"/>
+<g transform="translate(706 1404) scale(0.46)"><g class="gl"><circle cx="0" cy="-6" r="5"/><path d="M-10 12C-10 3 10 3 10 12"/></g></g>
+</g>
+<g data-paths="chat">
+<path class="arr dash" d="M708 1426H790" marker-end="url(#ah)"/>
+<rect class="step" x="790" y="1398" width="120" height="56" rx="10"/>
+<text class="sn" x="850" y="1419" text-anchor="middle">Chat Lambda</text>
+<text class="ss" x="850" y="1434" text-anchor="middle">rewrites follow-ups</text>
+<text class="ss" x="850" y="1447" text-anchor="middle">embeds, searches</text>
+<path class="arr dash" d="M910 1426H982" marker-end="url(#ah)"/>
+<text class="el" x="946" y="1418" text-anchor="middle">streams</text>
+<rect class="tile k-ai" x="982" y="1398" width="56" height="56" rx="11"/>
+<g transform="translate(1010 1426)"><g class="gl"><path d="M0 -13C1.5 -4 4 -1.5 13 0C4 1.5 1.5 4 0 13C-1.5 4 -4 1.5 -13 0C-4 -1.5 -1.5 -4 0 -13Z"/></g></g>
+<text class="nm" x="1010" y="1470" text-anchor="middle">Claude Haiku 5.5</text>
+<text class="sb" x="1010" y="1484" text-anchor="middle">Bedrock</text>
+<path class="arr dash" d="M840 1398V1341H1505V708H1470" marker-end="url(#ah)"/>
+<text class="el" x="1200" y="1334" text-anchor="middle">reads the same index, audience: customer</text>
+</g>
+<g data-paths="chat fixes">
+<rect class="hl-add" x="1110" y="1390" width="120" height="102" rx="12"/>
+<rect class="tile k-ai" x="1142" y="1398" width="56" height="56" rx="11"/>
+<g transform="translate(1170 1426)"><g class="gl"><path d="M0 -14L12 -9V1C12 9 6 13 0 15C-6 13 -12 9 -12 1V-9Z"/><path d="M-5 1L-1 5L6 -3"/></g></g>
+<text class="nm" x="1170" y="1470" text-anchor="middle">Guardrails</text>
+<text class="sb" x="1170" y="1484" text-anchor="middle">attack and grounding</text>
+<path class="arr dash" d="M880 1398V1368H1170V1398" marker-end="url(#ah)"/>
+<text class="el" x="1025" y="1361" text-anchor="middle">checks question and answer</text>
+<rect class="hl-add" x="944" y="1508" width="142" height="62" rx="10"/>
+<rect class="store" x="950" y="1514" width="130" height="50" rx="8"/>
+<rect class="tile k-db" x="958" y="1527" width="24" height="24" rx="6"/>
+<g transform="translate(970 1539) scale(0.46)"><g class="gl"><ellipse cx="0" cy="-10" rx="13" ry="4.5"/><path d="M-13 -10V10A13 4.5 0 0 0 13 10V-10"/><path d="M-13 0A13 4.5 0 0 0 13 0"/></g></g>
+<text class="nm sm" x="989" y="1536">chat history</text>
+<text class="sb sm" x="989" y="1551">30-day TTL</text>
+<path class="arr dash" d="M880 1454V1539H950" marker-end="url(#ah)"/>
+<rect class="chip-add" x="586" y="1580" width="188" height="18" rx="5"/>
+<path class="arr dash" d="M820 1454V1600H500V1290" marker-end="url(#ah)"/>
+<text class="el" x="680" y="1593" text-anchor="middle">can't answer: opens a JSM ticket</text>
+</g>
+
+<!-- Used by every stack -->
+<g data-paths="ingest triage chat">
+<rect class="tile k-sec" x="800" y="1656" width="40" height="40" rx="7.9"/>
+<g transform="translate(820 1676) scale(0.714)"><g class="gl"><path d="M-12 -7H12M-12 0H12M-12 7H12"/></g><g class="gf"><circle cx="-5" cy="-7" r="2.8"/><circle cx="5" cy="0" r="2.8"/><circle cx="-2" cy="7" r="2.8"/></g></g>
+<text class="nm" x="850" y="1673">SSM Parameter Store</text>
+<text class="sb" x="850" y="1687">endpoint, ARN, switches; read at deploy</text>
+<rect class="tile k-sec" x="1080" y="1656" width="40" height="40" rx="7.9"/>
+<g transform="translate(1100 1676) scale(0.714)"><g class="gl"><rect x="-9" y="-3" width="18" height="14" rx="2"/><path d="M-5 -3V-7A5 5 0 0 1 5 -7V-3"/></g></g>
+<text class="nm" x="1130" y="1673">Secrets Manager</text>
+<text class="sb" x="1130" y="1687">Jira token, webhook secret</text>
+<rect class="tile k-sec" x="1340" y="1656" width="40" height="40" rx="7.9"/>
+<g transform="translate(1360 1676) scale(0.714)"><g class="gl"><circle cx="-6" cy="0" r="6"/><path d="M0 0H13M9 0V5M13 0V4"/></g></g>
+<text class="nm" x="1390" y="1673">AWS KMS</text>
+<text class="sb" x="1390" y="1687">one key for buckets, tables, domain</text>
+<rect class="tile k-sec" x="1600" y="1656" width="40" height="40" rx="7.9"/>
+<g transform="translate(1620 1676) scale(0.714)"><g class="gl"><circle cx="0" cy="-6" r="5"/><path d="M-10 12C-10 3 10 3 10 12"/></g></g>
+<text class="nm" x="1650" y="1673">IAM</text>
+<text class="sb" x="1650" y="1687">one role per Lambda, GitHub OIDC</text>
+</g>
+
+<!-- Legend -->
+<g>
+<rect class="legend" x="30" y="1506" width="450" height="252" rx="10"/>
+<text class="lgt" x="50" y="1536">Legend</text>
+<rect class="hl-mod" x="50" y="1549" width="26" height="15" rx="5"/>
+<text class="lg" x="86" y="1561">Design review: changed</text>
+<rect class="hl-add" x="50" y="1575" width="26" height="15" rx="5"/>
+<text class="lg" x="86" y="1587">Design review: added</text>
+<path class="arr" d="M50 1608H76" marker-end="url(#ah)"/>
+<text class="lg" x="86" y="1613">Call or data flow</text>
+<path class="arr dash" d="M50 1634H76" marker-end="url(#ah)"/>
+<text class="lg" x="86" y="1639">Planned path, not built</text>
+<g class="badge"><circle cx="63" cy="1660" r="8"/><text class="bt11" x="63" y="1664" text-anchor="middle">!</text></g>
+<text class="lg" x="86" y="1665">CloudWatch alarm</text>
+<rect class="step" x="50" y="1678" width="26" height="16" rx="4"/>
+<text class="lg" x="86" y="1691">Lambda step</text>
+<rect class="wf" x="50" y="1704" width="26" height="16" rx="4"/>
+<text class="lg" x="86" y="1717">Step Functions workflow</text>
+<rect class="tile k-fn" x="262" y="1548" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1561">Lambda</text>
+<rect class="tile k-db" x="262" y="1574" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1587">DynamoDB</text>
+<rect class="tile k-store" x="262" y="1600" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1613">S3</text>
+<rect class="tile k-search" x="262" y="1626" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1639">OpenSearch</text>
+<rect class="tile k-ai" x="262" y="1652" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1665">Bedrock models</text>
+<rect class="tile k-int" x="262" y="1678" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1691">API Gateway, EventBridge, SNS</text>
+<rect class="tile k-sec" x="262" y="1704" width="16" height="16" rx="4"/>
+<text class="lg" x="288" y="1717">Security, config, logs</text>
+</g>
+</svg>
+      </div>
+      <figcaption>Layer 1 runs left to right across the top and writes down into the shared index. Layer 2 starts in Jira on the left, reads up from the index, and posts back to Jira. The planned customer chat runs along the bottom. Drag to move around; use the buttons to zoom or highlight one layer.</figcaption>
+    </figure>
+
+    <div class="cols">
+      <section aria-labelledby="h-how">
+        <h2 id="h-how">How it works</h2>
+        <ol>
+          <li><strong>Two layers, one index.</strong> Ingestion writes the OpenSearch index and triage reads it. Both embed text with the same model, Titan Text Embeddings V2.</li>
+          <li><strong>Ingestion starts with a merge.</strong> Documentation changes land through pull requests. On merge, GitHub Actions uploads only the files that changed to S3, with <code>current.json</code> last, and that upload starts the ingestion workflow through EventBridge. A daily run reconciles anything missed.</li>
+          <li><strong>Only changed files are re-embedded.</strong> The Planner compares SHA-256 hashes against the documents table. Each changed document then runs Prepare (PDF to Markdown, PII scrubbed) and Indexer (chunk, embed, write). A file's new hash is saved only after OpenSearch accepts its chunks.</li>
+          <li><strong>Hybrid search.</strong> One index and one search pipeline, weighted 30% keyword and 70% vector.</li>
+          <li><strong>Triage starts in Jira.</strong> Adding the AI label fires an automation rule that calls API Gateway. A Lambda authorizer checks a shared secret, and the call returns at once while Step Functions does the work.</li>
+          <li><strong>Around the triage workflow.</strong> CheckDuplicate makes one conditional write, so a ticket is never handled twice. FetchTicket reads it, Retrieve runs hybrid search and reranks the results, Generate drafts a reply with Claude Sonnet 5.5, and PostComment posts it as an internal comment, so an agent checks every draft before a customer sees anything.</li>
+          <li><strong>Monitoring.</strong> Every alarm reaches email and Slack through SNS, both when it fires and when it recovers.</li>
+          <li><strong>Customer chat, planned.</strong> Chat will read the same index, limited to customer-safe documents, and hand anything it cannot answer to Jira as a new ticket.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="h-review">
+        <h2 id="h-review">What the design review changed</h2>
+        <ul>
+          <li><strong>One run per document.</strong> A first load of every document does not fit in one workflow run, so a Distributed Map runs each document as its own child run, and the Planner writes the plan to S3.</li>
+          <li><strong>An index lock.</strong> Two merges a minute apart can no longer start two runs that write the same chunks.</li>
+          <li><strong>A sturdier OpenSearch domain.</strong> Three data nodes across three Availability Zones, not two. Readers query an alias, so a re-index never changes configuration, and every chunk carries its product, release and audience.</li>
+          <li><strong>Rerank before the confidence gate.</strong> The "no confident match" gate let weak keyword hits through. Triage now reranks the top 20 and gates on the reranker's score.</li>
+          <li><strong>A sweeper for missed webhooks.</strong> Every 15 minutes it looks for labeled tickets with no draft and starts them, so a missed webhook is never silent.</li>
+          <li><strong>Ticket text out of the workflow.</strong> States pass only the ticket key. The text and the draft sit in S3 for 7 days, not in 90 days of execution history.</li>
+          <li><strong>PII scrubbed before indexing.</strong> Prepare cleans past tickets with Amazon Comprehend before they are indexed.</li>
+          <li><strong>More alarms, and targets.</strong> Five more alarms, and three targets that say when the system is healthy.</li>
+          <li><strong>The chat plan, filled in.</strong> Sign-in, streaming, history, Guardrails checks and a hand-off to Jira.</li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="settings" aria-labelledby="h-numbers">
+      <h2 id="h-numbers">Settings and numbers</h2>
+      <p>The values behind the boxes, grouped by layer.</p>
+      <div class="tbl">
+        <table>
+          <thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead>
+          <tbody>
+            <tr class="grp"><td colspan="2">Layer 1 · Ingestion</td></tr>
+            <tr><td>What starts a run</td><td>An S3 event on <code>raw/current.json</code>, plus one daily reconciliation run</td></tr>
+            <tr><td>What counts as changed</td><td>SHA-256 per file: the manifest against the documents table. The manifest also pins each file's S3 version ID.</td></tr>
+            <tr><td>First load</td><td>A Distributed Map, one child run per document. Its concurrency is set from the Titan requests-per-minute quota. Plans in <code>runs/</code> expire after 30 days.</td></tr>
+            <tr><td>Chunking</td><td>Runbooks and tickets whole. Manuals in 500-token chunks with 20% overlap. Anything over about 1,500 tokens is split by heading.</td></tr>
+            <tr><td>Re-indexing one file</td><td>Write the new chunks under the new hash, then delete the old hash's chunks</td></tr>
+            <tr class="grp"><td colspan="2">Shared index</td></tr>
+            <tr><td>Domain</td><td>r6g.large, 3 data nodes in 3 Availability Zones. About $125 a month more than 2 nodes.</td></tr>
+            <tr><td>Hybrid search</td><td>0.3 keyword, 0.7 vector, min-max normalized. Title boost &times;2. 20 candidates, 10 results.</td></tr>
+            <tr><td>Embeddings</td><td>Titan Text Embeddings V2, 1,024 dimensions, normalized</td></tr>
+            <tr class="grp"><td colspan="2">Layer 2 · Triage</td></tr>
+            <tr><td>Webhook guard</td><td>A Lambda authorizer checks a shared-secret header from Secrets Manager. It accepts two secrets during rotation.</td></tr>
+            <tr><td>Duplicate check</td><td>One conditional write. A stuck run is taken over after 11 minutes.</td></tr>
+            <tr><td>Workflow timeout</td><td>10 minutes</td></tr>
+            <tr><td>Retrieval</td><td>Hybrid top 20, then rerank, then the best 5 inside about 4,000 tokens</td></tr>
+            <tr><td>No confident match</td><td>Nothing above the rerank cutoff: skip generation and post a short note instead</td></tr>
+            <tr><td>Generate</td><td>Claude Sonnet 5.5 at low effort, with <code>max_tokens</code> set from measured output. It cites [S1]-style labels, and code adds the URLs.</td></tr>
+            <tr><td>PostComment</td><td>A Jira Service Management request comment with <code>public: false</code>, in Jira wiki markup. The comment ID is saved on the issue.</td></tr>
+            <tr><td>Sweeper</td><td>Every 15 minutes: labeled, no saved comment ID, older than 15 minutes</td></tr>
+            <tr><td>Ticket text</td><td>An S3 prefix, deleted after 7 days. States pass only keys.</td></tr>
+            <tr class="grp"><td colspan="2">Monitoring and chat</td></tr>
+            <tr><td>Logs</td><td>Powertools JSON with IDs and counts only, kept 30 days</td></tr>
+            <tr><td>Chat answers (planned)</td><td>Claude Haiku 5.5, 4,000-token context, streamed. History in DynamoDB with a 30-day TTL.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>An architecture diagram from <a href="/experience">Manraj Singh's portfolio</a>. Also see the <a href="/designs/explore-brand-selection.html">Explore Brand Selection architecture</a>.</p>
+  </footer>
+</div>
+<script src="/designs/board.js"></script>
+</body>
+</html>

@@ -35,6 +35,7 @@
  */
 import clsx from 'clsx'
 import {
+  DiagramLink,
   Heading,
   MetricList,
   ProjectHighlights,
@@ -192,6 +193,9 @@ function ProjectCard({
                   element's contribution, and a leading space here would be lost. */}
               <span className="sr-only">, {project.name}</span>
             </IconButton>
+            {project.diagram && (
+              <DiagramLink diagram={project.diagram} name={project.name} />
+            )}
             {project.link.note && (
               <p className="text-xs leading-snug text-faint">{project.link.note}</p>
             )}

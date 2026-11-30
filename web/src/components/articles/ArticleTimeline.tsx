@@ -44,6 +44,7 @@
  */
 import {
   BulletList,
+  DiagramLink,
   Heading,
   MetricList,
   ProjectHighlights,
@@ -123,6 +124,10 @@ function ProjectRow({
       </p>
 
       {project.tags.length > 0 && <TagList tags={project.tags} />}
+
+      {project.diagram && (
+        <DiagramLink diagram={project.diagram} name={project.name} className="mt-3" />
+      )}
 
       {hasBullets && (
         <ProjectHighlights
