@@ -137,8 +137,9 @@ collide them, and would also throw away the ordering described above.
   projects that already have a deep-dive document. Omit it elsewhere rather
   than nulling it, so the seam stays unambiguous.
 - `diagram` is set only on `ticket-assist` and `explore-brand-selection`, the two
-  projects with an architecture page in `web/public/designs`. It renders an
-  "Architecture diagram" link under the tags. `href` must be
+  projects with an architecture page in `web/public/designs`. It renders a
+  preview window of the board, labelled with `label`, beside or straight under
+  the project's name. `href` must be
   `/designs/<name>.html`, extension included, and the file must ship
   (`content/designs.node.test.ts`). Omit the key elsewhere.
 - The Explore Brand Selection page was redrawn from an internal Amazon diagram.

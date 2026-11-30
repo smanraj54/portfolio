@@ -114,9 +114,10 @@ web/
 ├── eslint.config.js
 ├── tsconfig{,.app,.node,.test}.json
 ├── .env.example
+├── scripts/design-previews.mjs  # renders public/designs/previews/*.webp from each board (headless Chrome)
 ├── public/
 │   ├── fonts/              # 6 woff2 (latin + latin-ext × 3 families) + 3 OFL licences
-│   ├── designs/            # static architecture pages + shared board.css/board.js (§9)
+│   ├── designs/            # static architecture pages + shared board.css/board.js (§9), previews/ thumbnails
 │   ├── portrait.svg        # the "MS" monogram mark, on-page size (glow + rim light)
 │   ├── favicon.svg         # same mark, full bleed, no blur — tuned for 16–32px
 │   └── icons.svg           # stock Vite leftover, unreferenced
@@ -631,9 +632,14 @@ Other things worth knowing before editing content:
   `public/designs/`, not a route. Each page is one large zoomable SVG board plus reading sections, with nothing
   React would add, so it ships as a file beside the app and shares `board.css` and `board.js` with the other
   pages. It uses the site's self-hosted fonts and palette, and the same `data-theme` attribute and `theme`
-  localStorage key, so the visitor's theme carries both ways. The link is an outline `IconButton` from
-  `ProjectParts`, under the tags on both project renderers, and opens in the same tab: the page has its own
-  link back. The parser accepts only `/designs/<name>.html`, because a path without the extension falls
+  localStorage key, so the visitor's theme carries both ways. On a nested row (`ArticleTimeline`) the link is
+  `DiagramPreview` from `ProjectParts`: a preview window (chrome, a thumbnail of the board, an accent
+  "Architecture diagram →" bar) that sits beside the heading in a right-hand column once the row is `@2xl`
+  wide, and straight under the heading when it is narrower, ahead of the framing and tags, so the drawing is
+  the first thing seen about the project. The thumbnails are `public/designs/previews/<name>-{dark,light}.webp`,
+  rendered from each page's own SVG by `scripts/design-previews.mjs`, and swapped with the `light:` variant;
+  only the visible one is fetched. A standalone card (`ArticleProjects`) keeps the outline `DiagramLink`
+  button beside its live-site link. Either opens in the same tab: the page has its own link back. The parser accepts only `/designs/<name>.html`, because a path without the extension falls
   through to CloudFront's `index.html` rewrite. `content/designs.node.test.ts` checks that every link ships,
   that every page is linked, that the pages load nothing from another origin, and that they name no
   employer-internal system. That last check compares SHA-256 hashes of words, so the public repo does not
@@ -845,7 +851,10 @@ first word or words. A different length moves where the navbar gives way, so re-
 **Add an architecture page:** save it as `public/designs/<name>.html`, built on `board.css` and `board.js`
 (copy the head, top bar and toolbar of an existing page, and tag each SVG group with the `data-paths` its
 highlight chips name). Then set `"diagram": { "href": "/designs/<name>.html", "label": "Architecture diagram" }`
-on the project in `data/*.json`. The node test fails until both halves exist. A page redrawn from an
+on the project in `data/*.json`, and render its preview thumbnails with `node scripts/design-previews.mjs`
+(from `web/`; it drives a local Google Chrome, or the one `CHROME` names). Re-run that script after editing
+any board, or the project row keeps showing the old drawing. The node test fails until the page, the link and
+both thumbnails exist. A page redrawn from an
 employer's internal diagram has every internal service, team and table name swapped for a plain
 description; to guard a new name, add its hash to `designs.node.test.ts`.
 

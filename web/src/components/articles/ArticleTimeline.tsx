@@ -42,9 +42,10 @@
  * and decorative, so a card that grows never shifts the text beside it and the
  * accessibility tree never hears about the decoration.
  */
+import clsx from 'clsx'
 import {
   BulletList,
-  DiagramLink,
+  DiagramPreview,
   Heading,
   MetricList,
   ProjectHighlights,
@@ -110,24 +111,57 @@ function ProjectRow({
     panelId: project.id,
   })
 
+  const { diagram } = project
+
   return (
-    <li ref={ref} className="py-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <Heading level={level} className="text-sm">
-          {project.name}
-        </Heading>
-        {metrics.length > 0 && <MetricList metrics={metrics} />}
+    // `@container` only when there is a preview to lay out: the two-column
+    // switch below is a query on the row's own width, for the reason
+    // ArticleProjects gives — the sidebar takes 280px at exactly `md`, so the
+    // viewport says little about the room a row has.
+    <li ref={ref} className={clsx('py-3', diagram && '@container')}>
+      {/*
+        With a diagram, three grid areas: the header, the preview, the body. The
+        DOM order is that order too, so a narrow row stacks the preview straight
+        under the name, ahead of the framing and the tags, and a screen reader
+        meets the link second, as a sighted visitor does. A wide row moves the
+        preview into a right-hand column beside both, `row-span-2` from the top,
+        so it lines up with the heading. `auto 1fr` keeps the header row to the
+        heading's own height, and the tall preview pushes its extra height into
+        the body row instead of opening a gap under the name.
+
+        Without one, the wrapper is a plain block and the row is unchanged.
+      */}
+      <div
+        className={clsx(
+          diagram &&
+            'grid gap-x-6 @2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @2xl:grid-rows-[auto_1fr]',
+        )}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 @2xl:col-start-1 @2xl:row-start-1">
+          <Heading level={level} className="text-sm">
+            {project.name}
+          </Heading>
+          {metrics.length > 0 && <MetricList metrics={metrics} />}
+        </div>
+
+        {diagram && (
+          <DiagramPreview
+            diagram={diagram}
+            name={project.name}
+            // Capped when stacked, or a 16:10 frame across a 700px row is 440px
+            // of picture between the name and what the project was.
+            className="mt-3 mb-2 max-w-md self-start @2xl:col-start-2 @2xl:row-span-2 @2xl:row-start-1 @2xl:my-0 @2xl:max-w-none"
+          />
+        )}
+
+        <div className="@2xl:col-start-1 @2xl:row-start-2">
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            <RichText>{project.framing}</RichText>
+          </p>
+
+          {project.tags.length > 0 && <TagList tags={project.tags} />}
+        </div>
       </div>
-
-      <p className="mt-1 text-sm leading-relaxed text-muted">
-        <RichText>{project.framing}</RichText>
-      </p>
-
-      {project.tags.length > 0 && <TagList tags={project.tags} />}
-
-      {project.diagram && (
-        <DiagramLink diagram={project.diagram} name={project.name} className="mt-3" />
-      )}
 
       {hasBullets && (
         <ProjectHighlights

@@ -92,6 +92,21 @@ describe('architecture pages agree with the content that links them', () => {
     }
   })
 
+  it('ships a dark and a light preview for every page', () => {
+    // The project row shows `previews/<name>-<theme>.webp` (DiagramPreview in
+    // ProjectParts.tsx). A missing one would be a broken image in that theme
+    // only, which is easy to never see. `node scripts/design-previews.mjs`.
+    for (const page of pages) {
+      const name = page.replace(/\.html$/, '')
+      for (const theme of ['dark', 'light']) {
+        expect(
+          existsSync(`${DESIGNS_DIR}/previews/${name}-${theme}.webp`),
+          `web/public/designs/previews/${name}-${theme}.webp is missing; run node scripts/design-previews.mjs`,
+        ).toBe(true)
+      }
+    }
+  })
+
   it('links every page in web/public/designs from a project', () => {
     const hrefs = new Set(linked.map((project) => project.diagram.href))
     for (const page of pages) {

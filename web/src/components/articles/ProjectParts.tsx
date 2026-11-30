@@ -4,8 +4,8 @@
  * Two renderers show projects: <ArticleTimeline> nests them inside the role or
  * degree that owns them, and <ArticleProjects> gives a standalone one a card of
  * its own. Both build a project from the same parts — a heading whose level is
- * derived, a tag row, amber metrics, an optional architecture-page link, and
- * the "Highlights" disclosure — so they
+ * derived, a tag row, amber metrics, an optional architecture-page link or
+ * preview window, and the "Highlights" disclosure — so they
  * live here once rather than twice. A project should read the same on either
  * card, and two copies of the metric list's 320px argument are two places for
  * it to drift.
@@ -17,6 +17,7 @@ import clsx from 'clsx'
 import { Collapsible } from '@/components/ui/Collapsible'
 import { IconButton } from '@/components/ui/IconButton'
 import { Tag } from '@/components/ui/Tag'
+import { Icon } from '@/lib/icons'
 import { RichText } from '@/lib/richtext'
 import type { ReactNode } from 'react'
 import type { ProjectDiagram, ProjectItem } from '@/types/content'
@@ -147,7 +148,8 @@ export function MetricList({
 }
 
 /**
- * The link to a project's architecture page.
+ * The link to a project's architecture page, as a button: the standalone
+ * card's form. A nested row shows <DiagramPreview> instead.
  *
  * Outlined rather than solid: on a standalone card the solid button is the live
  * site, the one thing that card exists to send a visitor to, and this must not
@@ -184,6 +186,125 @@ export function DiagramLink({
           element's contribution, and a leading space would be lost. */}
       <span className="sr-only">, {name}</span>
     </IconButton>
+  )
+}
+
+/**
+ * Where `scripts/design-previews.mjs` writes a page's thumbnail for one theme:
+ * `/designs/ticket-assist.html` → `/designs/previews/ticket-assist-dark.webp`.
+ * The parser has already held `href` to `/designs/<name>.html`, and
+ * content/designs.node.test.ts checks that both files ship for every page.
+ */
+function diagramPreviewSrc(href: string, theme: 'dark' | 'light'): string {
+  return href.replace(/^\/designs\/(.+)\.html$/, `/designs/previews/$1-${theme}.webp`)
+}
+
+/**
+ * A project's architecture page, shown as a window onto it: a thumbnail of the
+ * board itself, framed like the live-site preview on a standalone card, with
+ * the link's words in a bar beneath.
+ *
+ * It replaces <DiagramLink> on a nested row. That button sat under the framing
+ * and a row of five to eight tags, so a visitor met it last, just before the
+ * disclosure. The row puts this beside the heading instead, or right under it
+ * when there is no room for a column (ArticleTimeline's ProjectRow), so the
+ * drawing is the first thing seen about the project. A dense board says "there
+ * is a real design behind this" faster than a label can.
+ *
+ * The whole window is one link. The thumbnail is decorative (`alt=""`: the bar
+ * names the destination, and a description of a diagram that is one click away
+ * would be a worse copy of it) and the chrome is hidden, so the accessible name
+ * is exactly DiagramLink's: the visible label plus the project's name.
+ *
+ * Two images, one per theme, swapped with the same `light:` variant the rest of
+ * the site uses rather than by reading the theme in script, so this stays
+ * presentational. Both are lazy, and browsers do not fetch a lazy image that is
+ * `display: none`, so a visitor downloads only the one their theme shows.
+ */
+export function DiagramPreview({
+  diagram,
+  name,
+  className,
+}: {
+  diagram: ProjectDiagram
+  name: string
+  className?: string
+}) {
+  const image = 'block size-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.04]'
+
+  return (
+    <a
+      href={diagram.href}
+      className={clsx(
+        // `border-control` for the reason every board card carries it: on the
+        // card's own fill, a plain border draws no edge (theme.css).
+        'group block overflow-hidden rounded-board border border-control bg-card',
+        'transition-[border-color,box-shadow] duration-[var(--duration-fade)]',
+        'hover:border-accent hover:ring-3 hover:ring-accent/20',
+        className,
+      )}
+    >
+      {/* Window chrome, as on ArticleProjects' preview. Decoration, and in
+          `text-faint`, never the accent: the bar below is what says "click". */}
+      <span aria-hidden="true" className="flex h-7 items-center gap-1.5 border-b px-3">
+        <span className="size-2 shrink-0 rounded-full bg-control/60" />
+        <span className="size-2 shrink-0 rounded-full bg-control/60" />
+        <span className="size-2 shrink-0 rounded-full bg-control/60" />
+        <span className="ml-2 min-w-0 truncate font-mono text-[0.6875rem] text-faint">
+          high-level design
+        </span>
+        <span className="ml-auto shrink-0 font-mono text-[0.625rem] tracking-wider text-faint uppercase">
+          Interactive
+        </span>
+      </span>
+
+      {/* 16:10, the shape the live-site preview uses. Cropped from the top: a
+          board reads from its upper left, and what falls off the bottom is the
+          legend and the shared-services strip. */}
+      <span className="relative block aspect-16/10 overflow-hidden bg-board">
+        <img
+          src={diagramPreviewSrc(diagram.href, 'dark')}
+          alt=""
+          width={960}
+          height={600}
+          loading="lazy"
+          decoding="async"
+          className={clsx(image, 'light:hidden')}
+        />
+        <img
+          src={diagramPreviewSrc(diagram.href, 'light')}
+          alt=""
+          width={960}
+          height={600}
+          loading="lazy"
+          decoding="async"
+          className={clsx(image, 'hidden light:block')}
+        />
+        {/* Fades the crop into the bar, so the cut edge does not read as a
+            rendering fault. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-card to-transparent"
+        />
+      </span>
+
+      <span className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-accent">
+        <Icon name="layers" size={16} className="shrink-0" />
+        <span>
+          {diagram.label}
+          {/* Inside the label's span rather than a flex item of its own, and
+              starting with a comma, as in DiagramLink. (Chrome still reads a
+              space before the comma, because `sr-only` is absolutely
+              positioned; speech does not voice it.) */}
+          <span className="sr-only">, {name}</span>
+        </span>
+        <Icon
+          name="arrowRight"
+          size={16}
+          className="ml-auto shrink-0 transition-transform duration-[var(--duration-fade)] group-hover:translate-x-1"
+        />
+      </span>
+    </a>
   )
 }
 

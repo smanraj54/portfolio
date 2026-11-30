@@ -453,6 +453,38 @@ describe('<ArticleTimeline> projects', () => {
     expect(link).not.toHaveAttribute('target')
   })
 
+  it('shows the diagram as a preview window ahead of the framing, one thumbnail per theme', () => {
+    render(
+      <ArticleTimeline
+        article={withProjects([
+          makeProject({
+            diagram: { href: '/designs/ledger.html', label: 'Architecture diagram' },
+          }),
+        ])}
+      />,
+    )
+
+    const link = screen.getByRole('link', { name: 'Architecture diagram, Ledger rewrite' })
+
+    // The thumbnails are decoration: the bar under them names the destination.
+    // `alt=""` takes them out of the accessibility tree, so query the DOM.
+    const sources = [...link.querySelectorAll('img')].map((img) => {
+      expect(img).toHaveAttribute('alt', '')
+      return img.getAttribute('src')
+    })
+    expect(sources).toEqual([
+      '/designs/previews/ledger-dark.webp',
+      '/designs/previews/ledger-light.webp',
+    ])
+
+    // First thing after the name: the window comes before the framing in the
+    // reading order, not after the tag row where the old button sat.
+    const framing = screen.getByText(/rebuilt\./)
+    expect(
+      link.compareDocumentPosition(framing) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
   it('renders no diagram link for a project without one', () => {
     render(<ArticleTimeline article={withProjects([makeProject()])} />)
     expect(screen.queryByRole('link')).toBeNull()

@@ -10,6 +10,7 @@
  * two social marks are hand-authored below from simple-icons paths (CC0-1.0).
  */
 import {
+  ArrowRight,
   ArrowUpRight,
   Award,
   BookOpen,
@@ -120,6 +121,8 @@ export const ICONS = {
   // The lighter "leaves this site" cue, for a link that already leads with an
   // icon of its own, where the boxed `external` glyph would read as a second one.
   arrowUpRight: ArrowUpRight,
+  // "Further into this site": a same-tab link to a page of our own.
+  arrowRight: ArrowRight,
   send: Send,
   copy: Copy,
   check: Check,
