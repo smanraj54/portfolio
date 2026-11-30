@@ -4,6 +4,11 @@
 real résumé content, both themes, a working contact form. `web` passes `tsc -b && vite build`, `eslint` and
 455 tests. `api/` and `infra/` are still stubs.
 
+**Update (2026-11-30):** `api/` now exists and runs on the home MacBook behind Tailscale Funnel, not on AWS —
+the contact form posts to it and it sends to Gmail. See [`API_CONTEXT.md`](./API_CONTEXT.md) and
+[`CONTACT_HOME_SERVER_PLAN.md`](../DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md). Where this document says
+"Lambda" for the contact endpoint, that plan replaces it.
+
 **Purpose of this document:** the *programme-level* context — what is being built, why, the monorepo, the
 toolchain, the deployment target, the content the site has to hold, and the decisions that were taken. It was
 originally written as a research brief for choosing a UI direction; that round is finished and §7 now records
@@ -94,9 +99,10 @@ portfolio/
 │       ├── styles/theme.css  # Tailwind v4 @theme tokens, both palettes, pane state machine
 │       ├── test/setup.ts
 │       └── assets/           # hero.png, react.svg, vite.svg — stock leftovers, unreferenced
-├── api/                      # backend — NO SOURCE FILES YET
-│   ├── package.json          # dev: tsx watch local/server.ts (that file does not exist)
-│   └── tsconfig.json
+├── api/                      # contact API — runs on the home Mac, not AWS (API_CONTEXT.md)
+│   ├── src/                  # Hono server, validation, limits, Gmail mailer, tests
+│   └── scripts/mail-test.ts
+├── deploy/                   # update-api.sh + mac/ (LaunchAgents, install.sh, runbook)
 └── infra/                    # AWS CDK v2 (TypeScript)
     ├── bin/infra.ts          # instantiates DataStack, WebStack, CicdStack
     ├── cdk.json              # app: npx tsc && npx tsx bin/infra.ts
@@ -135,7 +141,7 @@ Local environment: macOS (Darwin 25.6.0), zsh, Node **v22.23.2**, npm **10.9.8**
 | Routing | **react-router-dom** (`BrowserRouter`) | ^7.18.3 |
 | Tests (`web`) | Vitest + jsdom + Testing Library + axe-core | vitest ^5.0.0 |
 | Lint | ESLint flat config + typescript-eslint | eslint ^10.10, typescript-eslint ^8.69 |
-| Backend runtime | Node on AWS Lambda; `tsx watch` for local | tsx ^4 |
+| Backend runtime | Node 24 on the home MacBook (launchd), TypeScript run directly; Hono; nodemailer | hono ^4 |
 | IaC | AWS CDK v2 | aws-cdk 2.1141.0, aws-cdk-lib ^2.268.0, constructs ^10.5 |
 | Infra tests | jest + @swc/jest | jest ^30 |
 
@@ -145,7 +151,7 @@ compatibility filter.
 ### Existing dependencies
 
 - `web` runtime: `react`, `react-dom`, `react-router-dom`, `lucide-react` (icons), `clsx`,
-  `@emailjs/browser` (dynamically imported, so it is a lazy 3.5 kB chunk), and three
+  and three
   `@fontsource-variable` packages that are **self-hosted** into `public/fonts` rather than loaded from a CDN.
   Dev: `@tailwindcss/vite`, `vitest`, `jsdom`, `@testing-library/{react,dom,user-event,jest-dom}`, `axe-core`,
   `@vitest/coverage-v8`. No animation library and no state manager — motion is CSS, state is three providers
@@ -191,8 +197,9 @@ see [`INFRA_CONTEXT.md`](./INFRA_CONTEXT.md) §1). Infra deploys stay manual; co
 - `CicdStack` holds the **GitHub OIDC provider and deploy role**, deliberately separate from `WebStack`: the
   provider is an account-level singleton that must outlive any one site stack. There are no AWS access keys in
   this repo — the workflow assumes a role scoped to this repository's immutable ids on `refs/heads/main`.
-- `api` → **AWS Lambda** (Node), fronted by API Gateway or a Lambda function URL. Not yet decided. Note it will
-  need a *second* CloudFront behaviour on the WebStack distribution rather than its own.
+- `api` → **the home MacBook**, not AWS: `127.0.0.1:4100`, published by Tailscale Funnel as
+  `https://taabish-home.tailfc6a73.ts.net/portfolio-api`, the same way Taabish Memories' backend is. Nothing in
+  `infra/` serves it. See [`API_CONTEXT.md`](./API_CONTEXT.md).
 - RAG retrieval → **Amazon Bedrock** (both Bedrock Runtime and Bedrock Agent Runtime SDKs are already
   dependencies), with `api/src/sync/` intended to push `knowledge/*.md` into the vector store.
 - `DataStack` (vector store / knowledge base / tables) and `SyncStack` (knowledge ingestion) are still empty
@@ -229,7 +236,7 @@ workflow assumes is created *by* `CicdStack`, and because the account was never 
 (`cdk bootstrap aws://593793064239/us-east-1` comes first).
 
 **Known rough edges in the scaffolding** (not blockers):
-`api/package.json`'s dev script points at `local/server.ts`, which does not exist. Two that *were* rough edges
+Two that *were* rough edges
 are now fixed: `infra/package.json`'s `deploy` script (it was `node -r dotenv/config cdk deploy --all`, which
 made Node try to execute a file named `cdk`), and `infra/tsconfig.json`'s `typeRoots` override, which pointed at
 `infra/node_modules/@types` while npm workspaces hoists `@types/node` to the repo root — that made `npx tsc` fail
@@ -400,16 +407,11 @@ is done. What replaces it:
 4. **Phase 1 finishing touches** — preloader, hero role typer, `sitemap.xml`, a Lighthouse pass. Tracked as
    M7/M8 in the UI plan and listed in `WEB_APP_CONTEXT.md` §13.
 5. **An S3 lifecycle rule on the `assets/` prefix.** The deploy workflow deliberately does not `--delete` hashed
-   assets (a visitor still running the previous `index.html` would 404 on the lazily imported EmailJS chunk), so
+   assets (a visitor still running the previous `index.html` would 404 on any lazily imported chunk), so
    superseded builds accumulate at ~370 KB each. Negligible cost, but expiry belongs in `WebStack`, not in CI.
-6. **The contact form has no working transport.** The EmailJS repository Variables
-   (`VITE_EMAILJS_SERVICE_ID`, `_TEMPLATE_ID`, `_PUBLIC_KEY`) do not exist, and their absence is a *soft*
-   failure — the form degrades and the build stays green — so a deploy today silently ships a non-functional
-   form. **The resolution is to delete the requirement, not satisfy it:** the form moves behind a Lambda in
-   `ApiStack`, which also unblocks the acknowledgement email, a rate limit the visitor cannot read, and the
-   visit notifications. See
-   [`../DevelopmentPlans/CONTACT_API_AND_NOTIFICATIONS_PLAN.md`](../DevelopmentPlans/CONTACT_API_AND_NOTIFICATIONS_PLAN.md)
-   and [`API_CONTEXT.md`](./API_CONTEXT.md). Note the SES sandbox gates the acknowledgement half of it on a
-   production-access request with a multi-day turnaround.
+6. ~~**The contact form has no working transport.**~~ **Resolved 2026-11-30** by deleting the EmailJS
+   requirement: the form posts to the contact API on the home server, which sends to Gmail. The build needs one
+   repository Variable, `VITE_CONTACT_API_URL`; without it the form shows an "email me" notice rather than
+   failing. See [`../DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md`](../DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md).
 7. **Then Phase 2**: the Bedrock RAG chat panel. The sequencing constraint in §1 is satisfied — Phase 1 is
    implemented, so the chat design is now unblocked. `api/`, `DataStack` and `SyncStack` are still empty.

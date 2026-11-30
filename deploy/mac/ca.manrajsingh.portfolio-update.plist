@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Every fifteen minutes: deploy main to ~/portfolio-server if it is not already
+  there. This is the whole delivery mechanism for the API; there is no GitHub
+  runner (see docs/DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md section 6).
+
+  Runs the INSTALLED copy, /usr/local/bin/portfolio-api-update, because the
+  script hard-resets the checkout it lives in. deploy/mac/install.sh installs
+  both and renders /Users/YOU.
+
+  A LaunchAgent, not a daemon: it restarts the server with
+  `launchctl kickstart gui/<uid>/…`, and that domain exists only inside the
+  logged-in session.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ca.manrajsingh.portfolio-update</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/portfolio-api-update</string>
+    <string>--quiet-if-current</string>
+  </array>
+
+  <!-- launchd skips firings while asleep and runs once on wake. -->
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+
+  <key>StandardOutPath</key><string>/Users/YOU/Library/Logs/portfolio-api-update.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/portfolio-api-update.log</string>
+</dict>
+</plist>

@@ -309,7 +309,13 @@ export type Article =
   | { kind: 'skills'; id: string; title?: string; groups: SkillGroup[] }
   | { kind: 'projects'; id: string; title?: string; items: StandaloneProject[] }
   | { kind: 'infoList'; id: string; title?: string; items: InfoItem[] }
-  | { kind: 'contactForm'; id: string; title?: string }
+  | {
+      kind: 'contactForm'
+      id: string
+      title?: string
+      /** Offered in place of the form when the home server cannot be reached. */
+      fallbackEmail: string
+    }
 
 export type ArticleKind = Article['kind']
 

@@ -1,9 +1,11 @@
 /**
  * Contact form transport (§6.5).
  *
- * The component above this file knows nothing about EmailJS. Phase 2 replaces
- * the body of `sendMessage` with a fetch to the API Gateway/Lambda endpoint and
- * no component changes.
+ * Messages go to the portfolio API on the home server (`api/`), reached through
+ * Tailscale Funnel at VITE_CONTACT_API_URL. That server sends them to Gmail.
+ * The component above this file knows nothing about where a message goes; it
+ * calls `sendMessage`, and `checkContactAvailable` to decide whether to show
+ * the form at all. See docs/DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md.
  *
  * Validation lives here too, so the same rules drive the form and the tests
  * rather than being restated in JSX. The form's *state* does not: that is
@@ -29,11 +31,11 @@ export type ContactField = keyof ContactInput
 export type ContactError =
   /** Per-field messages, ready to render. */
   | { kind: 'validation'; fields: Partial<Record<ContactField, string>> }
-  /** Request never reached the provider. */
+  /** Request never reached the server, or no answer came back in time. */
   | { kind: 'network'; message: string }
-  /** Provider answered with a failure. */
+  /** The server answered with a failure. */
   | { kind: 'provider'; message: string }
-  /** EmailJS credentials missing from the environment. */
+  /** VITE_CONTACT_API_URL missing from the build. */
   | { kind: 'unconfigured'; message: string }
 
 export const FIELD_LIMITS = {
@@ -126,22 +128,14 @@ export function validateContactInput(
   return errors
 }
 
-interface EmailJsConfig {
-  serviceId: string
-  templateId: string
-  publicKey: string
-}
-
 /*
- * On spam, which is deliberately not handled anywhere in Phase 1. Written down
- * rather than left as a TODO, because each of the usual client-side answers is
- * worse than doing nothing:
+ * On spam. Nothing here defends against it, deliberately, because each of the
+ * usual client-side answers is worse than doing nothing:
  *
  *   - The client cannot solve it at all. Every VITE_ variable is inlined into
- *     the bundle and is therefore public, so the service, template and key below
- *     are readable by anyone who views source and the endpoint is reachable
- *     without our form. Anything added here defends a door that is not the one
- *     being used.
+ *     the bundle and is therefore public, so the endpoint below is readable by
+ *     anyone who views source and reachable without our form. Anything added
+ *     here defends a door that is not the one being used.
  *   - A hidden honeypot field is filled in by password managers and by some
  *     autofill heuristics, and the response — silently discarding the message —
  *     is the worst thing a contact form can do to a real human, and a WCAG 3.3.1
@@ -151,25 +145,24 @@ interface EmailJsConfig {
  *     screen-reader, switch and voice-control users. That is a WCAG 2.2.1 hazard
  *     in exchange for stopping the least sophisticated bot.
  *
- * The Phase 1 defence is the EmailJS domain allow-list, which `.env.example`
- * documents; Phase 2 moves the send behind the Lambda, where a rate limit can
- * live somewhere the visitor cannot read. If a honeypot is ever added anyway,
- * the only safe shape is a plain `<input hidden>` — out of the accessibility tree
- * AND out of the tab order — never off-screen positioning, which a screen reader
- * still reads and a keyboard user still tabs into.
+ * The defence lives on the server, where the visitor cannot read it: an Origin
+ * check, a per-client and a daily limit, and no mail ever sent to the address a
+ * visitor types (api/src/app.ts). If a honeypot is ever added anyway, the only
+ * safe shape is a plain `<input hidden>` — out of the accessibility tree AND out
+ * of the tab order — never off-screen positioning, which a screen reader still
+ * reads and a keyboard user still tabs into.
  */
-function readConfig(): EmailJsConfig | null {
-  const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID
-  const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID
-  const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY
-  if (!serviceId || !templateId || !publicKey) return null
-  return { serviceId, templateId, publicKey }
+
+/** The home server's base URL with no trailing slash, or null when unset. */
+function apiBase(): string | null {
+  const raw = import.meta.env.VITE_CONTACT_API_URL?.trim()
+  return raw ? raw.replace(/\/+$/, '') : null
 }
 
 /**
- * Mirrors the template's `fakeEmailRequests` setting: exercise the form,
- * including its failure paths, without sending mail. Set
- * VITE_CONTACT_FAKE=true in `web/.env.local` during development.
+ * Resolve without sending mail: exercise the form, including its failure
+ * paths, with no server running. Set VITE_CONTACT_FAKE=true in
+ * `web/.env.local` during development.
  */
 function isFake(): boolean {
   return import.meta.env.VITE_CONTACT_FAKE === 'true'
@@ -177,11 +170,57 @@ function isFake(): boolean {
 
 const FAKE_LATENCY_MS = 700
 
+/* -------------------------------------------------------------------------- */
+/* Is anyone home?                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `online`: the home server answered `/health`. `offline`: it did not — the Mac
+ * is asleep, off Wi-Fi, or the process is down (Funnel answers 502 then).
+ * `unconfigured`: this build has no server address at all.
+ */
+export type ContactAvailability = 'online' | 'offline' | 'unconfigured'
+
+/**
+ * Long enough for a phone on a poor connection to reach the house through
+ * Funnel (a few hundred ms in practice), short enough that a visitor who came to
+ * write is shown the email address before they have started.
+ */
+export const HEALTH_TIMEOUT_MS = 5_000
+
+/**
+ * Asks the home server whether it is there. Never rejects, like `sendMessage`:
+ * every failure is simply `offline`.
+ */
+export async function checkContactAvailable(): Promise<ContactAvailability> {
+  if (isFake()) return 'online'
+  const base = apiBase()
+  if (!base) return 'unconfigured'
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS)
+  try {
+    const response = await fetch(`${base}/health`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    return response.ok ? 'online' : 'offline'
+  } catch {
+    return 'offline'
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sending                                                                    */
+/* -------------------------------------------------------------------------- */
+
 /**
  * How long a send may run before this layer stops waiting on it.
  *
  * The clock lives in the transport, not in the component, for two reasons. The
- * form goes `busy` and `readOnly` for the duration of a send, so a provider that
+ * form goes `busy` and `readOnly` for the duration of a send, so a server that
  * hangs instead of failing — a stalled socket, a captive portal that swallows
  * the request — would leave the visitor with no way out but a reload, and a UI
  * must never be able to reach a state it cannot leave. And only this layer knows
@@ -189,8 +228,9 @@ const FAKE_LATENCY_MS = 700
  * without abandoning the request, then have to guess whether a later resolution
  * belongs to the attempt it already gave up on.
  *
- * 30s because EmailJS answers in well under 2s in practice; this is a ceiling on
- * a broken connection, not a latency budget.
+ * 30s because the server answers in about a second and gives up on Gmail itself
+ * well inside this; this is a ceiling on a broken connection, not a latency
+ * budget.
  */
 export const SEND_TIMEOUT_MS = 30_000
 
@@ -205,7 +245,7 @@ export const SEND_TIMEOUT_MS = 30_000
 const TIMED_OUT: ContactError = {
   kind: 'network',
   message:
-    'The mail provider did not respond in time, so I cannot confirm the message arrived. It may still have gone through — email me directly if you would rather be sure.',
+    'My server did not respond in time, so I cannot confirm the message arrived. It may still have gone through — email me directly if you would rather be sure.',
 }
 
 /**
@@ -233,9 +273,8 @@ async function withSendTimeout(
 /**
  * Sends the message.
  *
- * Validates first so a malformed submit costs no network call, then hands off
- * to the provider under SEND_TIMEOUT_MS. EmailJS is imported dynamically: it is
- * ~12 KB that only a visitor who actually submits the form needs to download.
+ * Validates first so a malformed submit costs no network call, then posts it to
+ * the home server under SEND_TIMEOUT_MS.
  *
  * Always resolves — never rejects. The caller is a reducer, and a thrown error
  * there would leave the form stuck in `sending` with no dispatch to move it.
@@ -252,13 +291,13 @@ export async function sendMessage(
     await new Promise((resolve) => setTimeout(resolve, FAKE_LATENCY_MS))
     // Lets the error path be exercised too, not just the happy one.
     if (input.message.trim().toLowerCase().startsWith('fail')) {
-      return err({ kind: 'provider', message: 'Simulated provider failure.' })
+      return err({ kind: 'provider', message: 'Simulated server failure.' })
     }
     return ok()
   }
 
-  const config = readConfig()
-  if (!config) {
+  const base = apiBase()
+  if (!base) {
     return err({
       kind: 'unconfigured',
       // No spatial wording ("beside this form", "on the right"): the two contact
@@ -270,52 +309,78 @@ export async function sendMessage(
     })
   }
 
-  return withSendTimeout(sendViaProvider(config, input))
+  return withSendTimeout(postMessage(base, input))
 }
 
 /**
- * The provider call itself, split out so `withSendTimeout` has one promise to
- * race. The dynamic import sits inside the raced work deliberately: a chunk
- * fetch that never completes is the same hang as a request that never answers,
- * and the timeout has to cover both.
+ * The request itself, split out so `withSendTimeout` has one promise to race.
+ * Reading the body sits inside the raced work too: a body that never finishes
+ * arriving is the same hang as a request that never answers.
  */
-async function sendViaProvider(
-  config: EmailJsConfig,
+async function postMessage(
+  base: string,
   input: ContactInput,
 ): Promise<Result<void, ContactError>> {
+  let response: Response
   try {
-    const { default: emailjs } = await import('@emailjs/browser')
-    await emailjs.send(
-      config.serviceId,
-      config.templateId,
-      {
-        from_name: input.name.trim(),
-        from_email: input.email.trim(),
+    response = await fetch(`${base}/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: input.name.trim(),
+        email: input.email.trim(),
         subject: input.subject.trim(),
         message: input.message.trim(),
-      },
-      { publicKey: config.publicKey },
-    )
-    return ok()
-  } catch (cause) {
-    // EmailJS rejects with { status, text } for provider errors and with a
-    // DOMException/TypeError when the request never left the browser.
-    const status = (cause as { status?: number } | null)?.status
-    const text = (cause as { text?: string } | null)?.text
-
-    if (typeof status === 'number') {
-      return err({
-        kind: 'provider',
-        message: `The mail provider rejected the message (${status}${
-          text?.trim() ? `: ${text.trim()}` : ''
-        }). Please email me directly instead.`,
-      })
-    }
-
+      }),
+    })
+  } catch {
+    // What fetch throws when the request never left the browser, or when CORS
+    // refused the answer — either way, nothing confirms the message arrived.
     return err({
       kind: 'network',
-      message:
-        'Could not reach the mail provider. Check your connection, or email me directly.',
+      message: 'Could not reach my server. Check your connection, or email me directly.',
     })
   }
+
+  if (response.ok) return ok()
+  return err(await describeFailure(response))
+}
+
+/**
+ * Maps a refusal onto the closed union. The table is in
+ * CONTACT_HOME_SERVER_PLAN.md §3: 400 with a field map is the server's own
+ * validation (the same sentences as ours), 429 is the rate limit, and every other
+ * status is the server saying no for a reason the visitor cannot fix.
+ */
+async function describeFailure(response: Response): Promise<ContactError> {
+  const body: unknown = await response.json().catch(() => null)
+  const fields = (body as { fields?: unknown } | null)?.fields
+
+  if (response.status === 400 && isFieldMap(fields)) {
+    return { kind: 'validation', fields }
+  }
+  if (response.status === 429) {
+    return {
+      kind: 'provider',
+      message:
+        'Too many messages have been sent from your connection recently, so this one was not sent. Please try again later, or email me directly.',
+    }
+  }
+  return {
+    kind: 'provider',
+    message: `My server could not send the message (${response.status}). Please email me directly instead.`,
+  }
+}
+
+/** A non-empty map from known field names to sentences, and nothing else. */
+function isFieldMap(value: unknown): value is Partial<Record<ContactField, string>> {
+  if (typeof value !== 'object' || value === null) return false
+  const entries = Object.entries(value)
+  return (
+    entries.length > 0 &&
+    entries.every(
+      ([key, message]) =>
+        (CONTACT_FIELD_ORDER as readonly string[]).includes(key) && typeof message === 'string',
+    )
+  )
 }

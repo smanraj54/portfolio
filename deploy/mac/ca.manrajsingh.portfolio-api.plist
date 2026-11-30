@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The portfolio contact API, kept running. deploy/mac/install.sh renders this
+  (replacing /Users/YOU with $HOME) into ~/Library/LaunchAgents/.
+
+  No secrets in here: Node reads ~/.config/portfolio/api.env itself, through
+  its env-file flag below. That is the difference from Taabish's plist, which
+  carries its environment (password included) inline.
+
+  After editing this file, `kickstart` is not enough: launchd runs the
+  definition it loaded. Re-run install.sh, or bootout and bootstrap it.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ca.manrajsingh.portfolio-api</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <!-- Keeps the Mac from idle-sleeping while the server runs. Not the lid. -->
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <!-- An absolute path to a real binary: launchd cannot see nvm. Node 24
+         runs the TypeScript directly; there is no build step. -->
+    <string>/opt/homebrew/opt/node@24/bin/node</string>
+    <string>--env-file=/Users/YOU/.config/portfolio/api.env</string>
+    <!-- The server's own checkout, which the updater keeps current. Never the
+         working copy. -->
+    <string>/Users/YOU/portfolio-server/api/src/server.ts</string>
+  </array>
+
+  <key>WorkingDirectory</key><string>/Users/YOU/portfolio-server/api</string>
+
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <!-- A config error exits at once; do not restart-loop faster than this. -->
+  <key>ThrottleInterval</key><integer>10</integer>
+
+  <key>StandardOutPath</key><string>/Users/YOU/Library/Logs/portfolio-api.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/portfolio-api.log</string>
+</dict>
+</plist>

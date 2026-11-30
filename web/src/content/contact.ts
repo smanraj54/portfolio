@@ -31,16 +31,16 @@ import data from './data/contact.json'
 /**
  * Whether the "Send a message" form is rendered.
  *
- * `false` because nothing is standing behind the form yet: no backend receives
- * a submission, so a visitor who filled it in would get an error at best and a
- * silent nowhere at worst. The direct channels below are the only ways to make
- * contact until that exists.
+ * `true`: the portfolio API on the home server (`api/`, reached through
+ * Tailscale Funnel) receives submissions and sends them to Gmail. When that
+ * server cannot be reached, the form article shows an "email me" notice in the
+ * form's place on its own (ArticleContactForm), so this flag does not need to
+ * follow the Mac's sleep schedule.
  *
- * The form is switched off rather than deleted. `contactFormArticle` below,
- * `ArticleContactForm`, `lib/contact.ts` and `lib/contactForm.ts` all stay in
- * the codebase and stay under test, so bringing the form back is this one flag
- * — `formEnabled` in `data/contact.json` — going `true` and nothing else. Two
- * things follow from it and are wired to it rather than edited by hand:
+ * Setting it back to `false` hides the form without deleting it:
+ * `contactFormArticle` below, `ArticleContactForm`, `lib/contact.ts` and
+ * `lib/contactForm.ts` all stay under test either way. Two things follow from
+ * the flag and are wired to it rather than edited by hand:
  *
  *   - the Contact section's two-column `split` layout and its meta description
  *     (content/sections.ts) — one article in a two-column grid is a half-width
@@ -130,6 +130,8 @@ export const contactFormArticle: ArticleOf<'contactForm'> = {
   kind: 'contactForm',
   id: 'contact-form',
   title: parseText(data.formTitle, 'contact.json .formTitle'),
+  // The same address as the email row below, from the same one place.
+  fallbackEmail: profile.email,
 }
 
 const contactChannelsArticle: Article = {

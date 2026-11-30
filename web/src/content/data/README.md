@@ -350,14 +350,13 @@ address, edit `profile.json`.**
 
 What is here is the part that is a writing decision:
 
-- `formEnabled` — whether the "Send a message" form renders. It is `false`
-  because nothing stands behind the form yet: no backend receives a submission,
-  so a visitor who filled it in would get an error at best and a silent nowhere
-  at worst. The form is switched off rather than deleted — the component,
-  `lib/contact.ts` and their tests all stay in the codebase — so bringing it
-  back is this one flag and nothing else. Two things are wired to it rather than
-  edited by hand: the Contact section's two-column layout, and which of the two
-  meta descriptions in `sections.json` is used.
+- `formEnabled` — whether the "Send a message" form renders. It is `true`: the
+  portfolio API on the home server receives submissions and sends them to
+  Gmail. When that server is unreachable the form shows an "email me" notice in
+  its place by itself, so this flag does not need to change when the Mac sleeps.
+  Setting it to `false` hides the form without deleting it. Two things are wired
+  to it rather than edited by hand: the Contact section's two-column layout, and
+  which of the two meta descriptions in `sections.json` is used.
 - `formTitle`, `channelsTitle` — the two article headings.
 - `labels` — the row labels for the three profile-derived rows. LinkedIn and
   GitHub take their labels from `profile.json` socials instead, so they are not

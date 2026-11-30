@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContactInput } from './contact'
 import {
   CONTACT_FIELD_ORDER,
   FIELD_LABELS,
   FIELD_LIMITS,
+  HEALTH_TIMEOUT_MS,
   SEND_TIMEOUT_MS,
+  checkContactAvailable,
   sendMessage,
   validateContactInput,
   validateField,
@@ -18,25 +20,35 @@ const VALID: ContactInput = {
 }
 
 /**
- * `sendMessage` imports the provider dynamically, so the seam is the module
- * boundary. Mocking it here is what makes the hang in the timeout test possible
- * at all — no network stub can express "answers neither yes nor no".
+ * The seam is `fetch` itself. A stub can express every answer the home server
+ * gives — and the one it cannot give, a hang, as a promise that never settles.
  */
-const { emailjsSend } = vi.hoisted(() => ({ emailjsSend: vi.fn() }))
+const fetchMock = vi.fn<typeof fetch>()
 
-vi.mock('@emailjs/browser', () => ({ default: { send: emailjsSend } }))
+/** With a trailing slash, which the transport must not double. */
+const BASE = 'https://home.test/portfolio-api/'
 
-/** Credentials present and the fake transport off, i.e. the real code path. */
+/** The server address present and the fake transport off, i.e. the real code path. */
 function configure(): void {
   vi.stubEnv('VITE_CONTACT_FAKE', '')
-  vi.stubEnv('VITE_EMAILJS_SERVICE_ID', 'service')
-  vi.stubEnv('VITE_EMAILJS_TEMPLATE_ID', 'template')
-  vi.stubEnv('VITE_EMAILJS_PUBLIC_KEY', 'public')
+  vi.stubEnv('VITE_CONTACT_API_URL', BASE)
 }
+
+function reply(status: number, body: unknown = status < 300 ? { ok: true } : {}): Response {
+  return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': typeof body === 'string' ? 'text/html' : 'application/json' },
+  })
+}
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock)
+})
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  emailjsSend.mockReset()
+  vi.unstubAllGlobals()
+  fetchMock.mockReset()
 })
 
 describe('validateField', () => {
@@ -156,14 +168,14 @@ describe('validateContactInput', () => {
 
 describe('sendMessage', () => {
   it('validates before doing any I/O', async () => {
-    // No env stubbing at all: an unconfigured provider must not be reached,
-    // because validation short-circuits first.
+    configure()
     const result = await sendMessage({ ...VALID, email: 'not-an-email' })
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.error.kind).toBe('validation')
     if (result.error.kind !== 'validation') return
     expect(result.error.fields.email).toBe('Enter a valid email address.')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('resolves without sending mail when VITE_CONTACT_FAKE is on', async () => {
@@ -175,10 +187,11 @@ describe('sendMessage', () => {
     const result = await pending
 
     expect(result.ok).toBe(true)
+    expect(fetchMock).not.toHaveBeenCalled()
     vi.useRealTimers()
   })
 
-  it('simulates a provider failure for a message starting with "fail"', async () => {
+  it('simulates a server failure for a message starting with "fail"', async () => {
     vi.stubEnv('VITE_CONTACT_FAKE', 'true')
     vi.useFakeTimers()
 
@@ -194,11 +207,9 @@ describe('sendMessage', () => {
     vi.useRealTimers()
   })
 
-  it('reports `unconfigured` rather than throwing when keys are absent', async () => {
+  it('reports `unconfigured` rather than throwing when the server address is absent', async () => {
     vi.stubEnv('VITE_CONTACT_FAKE', '')
-    vi.stubEnv('VITE_EMAILJS_SERVICE_ID', '')
-    vi.stubEnv('VITE_EMAILJS_TEMPLATE_ID', '')
-    vi.stubEnv('VITE_EMAILJS_PUBLIC_KEY', '')
+    vi.stubEnv('VITE_CONTACT_API_URL', '')
 
     const result = await sendMessage(VALID)
     expect(result.ok).toBe(false)
@@ -207,13 +218,14 @@ describe('sendMessage', () => {
     if (result.error.kind !== 'unconfigured') return
     // The message has to give the visitor somewhere else to go.
     expect(result.error.message).toMatch(/email me directly/i)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('points at the direct channels without pointing sideways', async () => {
     // The two contact articles are only side by side from `lg` up, so "beside
     // this form" is false at every phone width and says nothing in linear order.
     vi.stubEnv('VITE_CONTACT_FAKE', '')
-    vi.stubEnv('VITE_EMAILJS_SERVICE_ID', '')
+    vi.stubEnv('VITE_CONTACT_API_URL', '')
 
     const result = await sendMessage(VALID)
     expect(result.ok).toBe(false)
@@ -222,12 +234,27 @@ describe('sendMessage', () => {
     expect(result.error.message).not.toMatch(/beside|next to|above|below|left|right/i)
   })
 
+  it('posts the trimmed message as JSON to /contact', async () => {
+    configure()
+    fetchMock.mockResolvedValue(reply(200))
+
+    const result = await sendMessage({ ...VALID, name: '  Ada Lovelace  ' })
+
+    expect(result.ok).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('https://home.test/portfolio-api/contact')
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+    expect(JSON.parse(String(init?.body))).toEqual(VALID)
+  })
+
   describe('timeout', () => {
     it('gives up after SEND_TIMEOUT_MS rather than staying busy forever', async () => {
       configure()
       // Neither resolves nor rejects: the hang the timeout exists for. Without
       // it the form stays `busy` and `readOnly` until the page is reloaded.
-      emailjsSend.mockReturnValue(new Promise(() => {}))
+      fetchMock.mockReturnValue(new Promise(() => {}))
       vi.useFakeTimers()
 
       let settled = false
@@ -250,7 +277,7 @@ describe('sendMessage', () => {
 
     it('never claims the timed-out message failed, because it may still arrive', async () => {
       configure()
-      emailjsSend.mockReturnValue(new Promise(() => {}))
+      fetchMock.mockReturnValue(new Promise(() => {}))
       vi.useFakeTimers()
 
       const pending = sendMessage(VALID)
@@ -270,7 +297,7 @@ describe('sendMessage', () => {
 
     it('leaves no timer pending once the send resolves', async () => {
       configure()
-      emailjsSend.mockResolvedValue({ status: 200, text: 'OK' })
+      fetchMock.mockResolvedValue(reply(200))
       vi.useFakeTimers()
 
       const result = await sendMessage(VALID)
@@ -283,43 +310,128 @@ describe('sendMessage', () => {
     })
   })
 
-  describe('provider failures', () => {
-    it('reports a status-bearing rejection as `provider`, quoting the status', async () => {
+  describe('server answers', () => {
+    it("hands the server's own field sentences back as `validation`", async () => {
       configure()
-      emailjsSend.mockRejectedValue({ status: 422, text: 'Template not found' })
+      fetchMock.mockResolvedValue(
+        reply(400, { error: 'validation', fields: { email: 'Enter a valid email address.' } }),
+      )
+
+      const result = await sendMessage(VALID)
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.error).toEqual({
+        kind: 'validation',
+        fields: { email: 'Enter a valid email address.' },
+      })
+    })
+
+    it('treats a 400 without a usable field map as `provider`', async () => {
+      configure()
+      for (const body of [{ error: 'bad_request' }, { error: 'validation', fields: { phone: 'x' } }]) {
+        fetchMock.mockResolvedValueOnce(reply(400, body))
+        const result = await sendMessage(VALID)
+        expect(result.ok, JSON.stringify(body)).toBe(false)
+        if (result.ok) return
+        expect(result.error.kind, JSON.stringify(body)).toBe('provider')
+      }
+    })
+
+    it('says so plainly when the rate limit refused the message', async () => {
+      configure()
+      fetchMock.mockResolvedValue(reply(429, { error: 'rate_limited' }))
 
       const result = await sendMessage(VALID)
       expect(result.ok).toBe(false)
       if (result.ok) return
       expect(result.error.kind).toBe('provider')
       if (result.error.kind !== 'provider') return
-      expect(result.error.message).toContain('422')
-      expect(result.error.message).toContain('Template not found')
+      expect(result.error.message).toMatch(/too many messages/i)
+      expect(result.error.message).toMatch(/email me directly/i)
     })
 
-    it('reports a rejection with no status as `network`', async () => {
+    it('quotes the status for any other refusal, JSON or not', async () => {
       configure()
-      // What fetch throws when the request never left the browser.
-      emailjsSend.mockRejectedValue(new TypeError('Failed to fetch'))
+      // 502 as JSON is the server's "Gmail refused"; 502 as HTML is Funnel's
+      // "nothing is listening on that port".
+      for (const response of [reply(502, { error: 'send_failed' }), reply(502, '<html>Bad Gateway</html>')]) {
+        fetchMock.mockResolvedValueOnce(response)
+        const result = await sendMessage(VALID)
+        expect(result.ok).toBe(false)
+        if (result.ok) return
+        expect(result.error.kind).toBe('provider')
+        if (result.error.kind !== 'provider') return
+        expect(result.error.message).toContain('502')
+        expect(result.error.message).toMatch(/email me directly/i)
+      }
+    })
+
+    it('reports a request that never left the browser as `network`', async () => {
+      configure()
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
       const result = await sendMessage(VALID)
       expect(result.ok).toBe(false)
       if (result.ok) return
       expect(result.error.kind).toBe('network')
     })
+  })
+})
 
-    it('trims the send payload, so a padded field is not mailed with its spaces', async () => {
-      configure()
-      emailjsSend.mockResolvedValue({ status: 200, text: 'OK' })
+describe('checkContactAvailable', () => {
+  it('answers `online` without asking when VITE_CONTACT_FAKE is on', async () => {
+    vi.stubEnv('VITE_CONTACT_FAKE', 'true')
+    expect(await checkContactAvailable()).toBe('online')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
-      await sendMessage({ ...VALID, name: '  Ada Lovelace  ' })
+  it('answers `unconfigured` without asking when there is no server address', async () => {
+    vi.stubEnv('VITE_CONTACT_FAKE', '')
+    vi.stubEnv('VITE_CONTACT_API_URL', '')
+    expect(await checkContactAvailable()).toBe('unconfigured')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
-      expect(emailjsSend).toHaveBeenCalledWith(
-        'service',
-        'template',
-        expect.objectContaining({ from_name: 'Ada Lovelace' }),
-        { publicKey: 'public' },
-      )
+  it('asks /health and answers `online` when it says ok', async () => {
+    configure()
+    fetchMock.mockResolvedValue(reply(200))
+    expect(await checkContactAvailable()).toBe('online')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://home.test/portfolio-api/health')
+  })
+
+  it.each([
+    ['a 502 from Funnel (nothing listening)', () => fetchMock.mockResolvedValue(reply(502, 'Bad Gateway'))],
+    ['a failed request (Mac asleep, CORS refused)', () => fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))],
+  ])('answers `offline` for %s', async (_label, arrange) => {
+    configure()
+    arrange()
+    expect(await checkContactAvailable()).toBe('offline')
+  })
+
+  it('gives up after HEALTH_TIMEOUT_MS and leaves no timer behind', async () => {
+    configure()
+    // Settles only when aborted, as a real fetch does.
+    fetchMock.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        }),
+    )
+    vi.useFakeTimers()
+
+    let answer: string | undefined
+    const pending = checkContactAvailable().then((result) => {
+      answer = result
     })
+    await vi.advanceTimersByTimeAsync(HEALTH_TIMEOUT_MS - 1)
+    expect(answer).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(1)
+    await pending
+    expect(answer).toBe('offline')
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
   })
 })

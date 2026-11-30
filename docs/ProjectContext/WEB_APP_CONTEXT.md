@@ -16,17 +16,17 @@ plan**, not at this file — except a handful that name `PROJECT_CONTEXT.md` exp
 ## 1. Status
 
 Phase 1 of the portfolio is **built and green**. All five sections render real résumé content, routing and
-section transitions work, both themes work, and the contact form works end to end (behind either EmailJS
-credentials or the local fake).
+section transitions work, both themes work, and the contact form works end to end (against the contact API on
+the home server — `API_CONTEXT.md` — or the local fake).
 
-Measured, not estimated:
+Measured, not estimated (re-run 2026-11-30, after the contact form moved to the home-server API):
 
 | Check | Command | Result |
 |---|---|---|
-| Types + build | `npm run build --workspace=web` | passes (`tsc -b` then `vite build`, ~1941 modules) |
+| Types + build | `npm run build --workspace=web` | passes (`tsc -b` then `vite build`) |
 | Lint | `npm run lint --workspace=web` | clean, zero warnings |
-| Tests | `npm run test --workspace=web` | **537 passing, 3 skipped, 29 files** |
-| Bundle | `vite build` output | `index.js` 338.40 kB / **109.29 kB gzip**; `index.css` 35.85 kB / 7.74 kB gzip; `es.js` (EmailJS, lazy) 3.48 kB / 1.48 kB gzip; `index.html` 5.44 kB |
+| Tests | `npm run test --workspace=web` | **634 passing, 0 skipped, 36 files** (the contact form is enabled, so its layout suites run) |
+| Bundle | `vite build` output | `index.js` 359.00 kB / **116.07 kB gzip**; `index.css` 40.99 kB / 8.59 kB gzip; `index.html` 5.46 kB; no lazy chunks |
 
 Against the UI plan's milestone list (§9 there): **M1–M6 are done.** M7 (preloader, role typer, toggle
 animation) and most of M8 (the raster favicon sizes, sitemap, Lighthouse pass) are not — see §13 for the exact
@@ -55,11 +55,11 @@ degrades to a documented "not configured" message without credentials.
 | Variable | Effect when unset |
 |---|---|
 | `VITE_SITE_ORIGIN` | falls back to `https://manrajsingh.ca` in `lib/site.ts` — the production origin, so CI leaves it unset |
-| `VITE_EMAILJS_SERVICE_ID` / `_TEMPLATE_ID` / `_PUBLIC_KEY` | form returns `kind: 'unconfigured'` and tells the visitor to email directly |
+| `VITE_CONTACT_API_URL` | the contact API's base URL (production: the `VITE_CONTACT_API_URL` repository Variable, the home server's Funnel address + `/portfolio-api`). Unset, the form article shows an "email me" notice and `sendMessage` returns `kind: 'unconfigured'` |
 | `VITE_CONTACT_FAKE=true` | resolves a send locally after 700 ms without sending mail; a message starting with `fail` simulates a provider error |
 
-Every `VITE_`-prefixed variable is inlined into the client bundle and is **public**. The EmailJS public key is
-designed for that, but the dashboard's domain allow-list must be enabled or the key is usable from any origin.
+Every `VITE_`-prefixed variable is inlined into the client bundle and is **public**, so none may be a secret.
+The API address is a repository Variable only to keep it out of this public repository's source.
 
 If you change `VITE_SITE_ORIGIN`, the absolute URLs hard-coded in `web/index.html` must change with it —
 `index.html` cannot read `import.meta.env`, and `styles/theme.node.test.ts` fails if the two disagree.
@@ -77,7 +77,6 @@ If you change `VITE_SITE_ORIGIN`, the absolute URLs hard-coded in `web/index.htm
 | Icons | `lucide-react`, per-icon imports through one registry | 1.45.0 |
 | Class merging | `clsx` | 2.1.1 |
 | Fonts | `@fontsource-variable/{inter,space-grotesk,jetbrains-mono}`, **self-hosted** into `public/fonts` | 5.3.0 |
-| Mail | `@emailjs/browser`, dynamically imported | 4.4.1 |
 | Tests | Vitest + jsdom + Testing Library + `jest-dom` + `axe-core` | vitest 5.0.0 |
 
 TypeScript is `strict`, ESM-only, with `verbatimModuleSyntax` and `erasableSyntaxOnly`. Consequences that show
@@ -183,7 +182,7 @@ runtime, and there are zero data round-trips at load.
 | Module | Job |
 |---|---|
 | `transition.ts` | `SectionStatus` (6 states), `SECTION_DURATION_MS` 500, `FADE_DURATION_MS` 300, the pure reducer |
-| `contact.ts` | field limits/labels/order, validation rules, `sendMessage` + the 30 s send timeout, EmailJS call |
+| `contact.ts` | field limits/labels/order, validation rules, `checkContactAvailable` (5 s `/health` probe), `sendMessage` + the 30 s send timeout, the `fetch` to the contact API |
 | `contactForm.ts` | the form's 4-state reducer, announcement wording, `firstInvalidField` |
 | `dates.ts` | `YearMonth` maths — inclusive month counts, `formatDateRange`, `formatDuration`, ISO months, sort comparators |
 | `richtext.tsx` | `{{accent}}` / `[[strong]]` → `ReactNode[]`. No `dangerouslySetInnerHTML` anywhere in the app |
@@ -416,16 +415,22 @@ announce a *count*) or status `sending` → an effect keyed on `status === 'send
 - `rejections` is a monotonic counter, and the focus effect keys on it rather than on `errors` — a second submit
   repeating the identical mistakes produces an equal-but-not-identical object, which a compared dependency
   would skip.
-- Transport: validate first (no wasted round-trip), then race the provider against `SEND_TIMEOUT_MS` (30 s).
-  `@emailjs/browser` is imported **inside** the raced work, so a hung chunk fetch is covered by the same
-  timeout. `sendMessage` always resolves, never rejects — its caller is a reducer.
+- Transport: validate first (no wasted round-trip), then `POST {VITE_CONTACT_API_URL}/contact` raced against
+  `SEND_TIMEOUT_MS` (30 s); reading the response body is inside the raced work too. 400 with a field map →
+  `validation` (the server's sentences are the form's own, asserted by `api/src/parity.test.ts`); 429 and other
+  statuses → `provider`; no answer → `network`. `sendMessage` always resolves, never rejects — its caller is a
+  reducer.
+- Availability: on mount the article calls `checkContactAvailable()` (`GET /health`, 5 s ceiling). If the home
+  server is unreachable or unconfigured **and focus has never entered the form**, the form is replaced by "The
+  form is offline right now. Email me at …" with a `mailto:` link to `fallbackEmail` (`profile.email`). A form
+  the visitor has started is never swapped out; a failed send already says to email directly.
 - Error kinds are `validation` | `network` | `provider` | `unconfigured`. A **timeout is reported as
   `network` and never claims the message failed**, because a request we stopped waiting for may still have been
   delivered; telling the visitor otherwise invites a duplicate send.
-- Spam is deliberately unhandled in Phase 1, with the reasoning recorded in `lib/contact.ts`: the client cannot
-  defend a public endpoint, honeypots are filled in by password managers, and time-to-fill traps punish
-  screen-reader and switch users. The Phase 1 defence is the EmailJS domain allow-list; Phase 2 moves the send
-  behind the Lambda where a rate limit can live.
+- Spam is deliberately unhandled in the client, with the reasoning recorded in `lib/contact.ts`: the client
+  cannot defend a public endpoint, honeypots are filled in by password managers, and time-to-fill traps punish
+  screen-reader and switch users. The defences live on the server: Origin check, per-client and daily limits,
+  and no mail ever sent to a visitor's address (`API_CONTEXT.md` §3).
 
 ### 7.6 Head metadata and SEO
 
@@ -732,7 +737,7 @@ code.
   and the layout would resize on every navigation.
 - `will-change` is set only while a pane is actually moving. Five permanently composited full-page layers is
   real memory on a phone.
-- EmailJS is the only dynamic import — 3.48 kB in its own chunk, fetched only by a visitor who submits.
+- There is no dynamic import since EmailJS was removed; the contact transport is a plain `fetch`.
 - Icons are per-import from lucide (tree-shaken), not a webfont.
 - Fonts are self-hosted variable woff2, subset-gated, with only the body face preloaded (`--font-display` and
   `--font-mono` are not on the LCP path).
@@ -772,7 +777,7 @@ That is the price of the no-jump invariant, and it was paid on purpose. Tidying 
 would be free of reflow above the reader, but distinguishing "the visitor scrolled up" from "a sibling above
 grew" needs the scroll offset, and that is machinery for a small win. The band's numbers are asserted only
 against fabricated rects in jsdom — jsdom computes no layout — so how they feel belongs in the same in-browser
-pass as Lighthouse above. No spam defence beyond the EmailJS allow-list (§7.5); the bundle exceeds the 250 kB
+pass as Lighthouse above. Spam defence is server-side only (§7.5); the bundle exceeds the 250 kB
 tripwire (§1); `/blog`-style unknown URLs are corrected client-side rather than answered with a real 404. The
 latter is now a deliberate end state, not a gap: `infra/lib/web-stack.ts` maps 403/404 to `/index.html` at 200, so
 every unknown path is a soft 404 by construction. Real 404s would need `cloudfront.AccessLevel.LIST` on the origin

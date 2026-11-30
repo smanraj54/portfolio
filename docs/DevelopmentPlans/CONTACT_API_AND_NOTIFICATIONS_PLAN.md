@@ -1,5 +1,10 @@
 # Contact API, Visit Notifications & Skills Refresh — Implementation Plan
 
+> **Superseded in part (2026-11-30).** §2, the Lambda + SES contact backend, is replaced by
+> [`CONTACT_HOME_SERVER_PLAN.md`](CONTACT_HOME_SERVER_PLAN.md): the backend runs on the MacBook behind
+> Tailscale Funnel, the same way Taabish Memories does. §3 (visit notifications) is on hold. Nothing in §2
+> or §3 was ever deployed. The rest is kept for its reasoning; §4.1 on spam still applies.
+
 **Status:** ready to execute. Three features, deliberately sequenced.
 **Baseline verified before starting:** `web` 495 tests in 26 files green; `infra` suites green; nothing
 deployed to AWS.
