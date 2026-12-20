@@ -1,21 +1,26 @@
 # The portfolio contact API on the MacBook
 
 The website is on S3 + CloudFront. The one thing it needs a server for, the contact form, is answered by
-a small Node program on the MacBook, next to Taabish Memories, reached through the same Tailscale Funnel
-hostname. Design and reasons:
+a small Node program on the MacBook, next to Taabish Memories, reached through the same family relay
+address, under its own path. Design and reasons:
 [`docs/DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md`](../../docs/DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md).
 
 ```
-browser ──► https://taabish-home.tailfc6a73.ts.net/portfolio-api/{health,contact}
-              │  Funnel strips /portfolio-api
+browser ──► https://api.taabish.manrajsingh.ca/portfolio-api/{health,contact}
+              │  relay1 passes the still-encrypted connection down the Mac's WireGuard tunnel
+              ▼
+            Caddy on the Mac (Taabish's deploy/relay): strips /portfolio-api
               ▼
             127.0.0.1:4100  node api/src/server.ts   (launchd: ca.manrajsingh.portfolio-api)
               │
               └─► Gmail SMTP as manrajdocs54@gmail.com ──► smanraj54@gmail.com, Reply-To: the visitor
 ```
 
-**Expect downtime.** When the Mac sleeps, loses Wi-Fi or shuts down, the form is replaced by an
-"email me" link to the same inbox. Closing the lid sleeps it regardless of `caffeinate`.
+Until 20 December 2026 Tailscale Funnel published it at `https://taabish-home.<tailnet>.ts.net/portfolio-api`.
+Tailscale is gone from the Mac since then.
+
+**Expect downtime.** When the Mac sleeps, loses Wi-Fi or shuts down, or the relay is down, the form is
+replaced by an "email me" link to the same inbox. Closing the lid sleeps it regardless of `caffeinate`.
 
 | | Where |
 |---|---|
@@ -60,16 +65,19 @@ set -a && . ~/.config/portfolio/api.env && set +a && npm -w api run mail:test
 
 Check the message arrived at `CONTACT_TO`, and that it is not in Spam.
 
-### 2. Funnel
+### 2. The path on the relay
 
-```bash
-tailscale funnel --bg --set-path /portfolio-api http://127.0.0.1:4100
-tailscale funnel status
+The family relay's list (`families.yaml` in `~/workspace/family-relay`) gives Taabish's site the path:
+
+```yaml
+    paths:
+      portfolio-api: 4100
 ```
 
-`status` must still show `/` → `127.0.0.1:4000` for Taabish. Never run `tailscale funnel reset` or
-`--https=443 off` on this machine: either would take Taabish down too. To remove only this path:
-`tailscale funnel --set-path /portfolio-api off`.
+`pnpm settings:make` there writes it into the Mac's Caddyfile as `handle_path /portfolio-api/*`, and
+Taabish's `deploy/relay/install.sh <the settings folder>` installs it (it uses `sudo`; Caddy reloads, no
+restart). Nothing on the relay itself changes. Check:
+`curl -s https://api.taabish.manrajsingh.ca/portfolio-api/health`.
 
 ### 3. Install
 
@@ -88,10 +96,10 @@ GitHub → Settings → Secrets and variables → Actions → **Variables**:
 
 | Name | Value |
 |---|---|
-| `VITE_CONTACT_API_URL` | `https://taabish-home.tailfc6a73.ts.net/portfolio-api` |
+| `VITE_CONTACT_API_URL` | `https://api.taabish.manrajsingh.ca/portfolio-api` |
 
-A variable, not a secret: it ends up in the public bundle anyway. It is kept out of source only because
-the repository is public. The next push to `main` builds it in. Unset, the form shows "email me".
+A variable, not a secret: it ends up in the public bundle anyway. The next push to `main`, or running
+the **Deploy web** workflow by hand, builds it in. Unset, the form shows "email me".
 
 ---
 
@@ -114,7 +122,7 @@ Is it up?
 
 ```bash
 curl -s http://127.0.0.1:4100/health                                          # on the Mac
-curl -s https://taabish-home.tailfc6a73.ts.net/portfolio-api/health           # through Funnel
+curl -s https://api.taabish.manrajsingh.ca/portfolio-api/health              # through the relay
 launchctl print gui/$(id -u)/ca.manrajsingh.portfolio-api | grep -E 'state|pid'
 grep -E '"event":"(server.start|mail.ready|mail.login_failed|contact.send_failed)"' ~/Library/Logs/portfolio-api.log | tail
 ```
@@ -134,9 +142,9 @@ launchctl kickstart -k gui/$(id -u)/ca.manrajsingh.portfolio-api
 for l in ca.manrajsingh.portfolio-update ca.manrajsingh.portfolio-api; do
   launchctl bootout gui/$(id -u)/$l; rm ~/Library/LaunchAgents/$l.plist
 done
-tailscale funnel --set-path /portfolio-api off
 rm /usr/local/bin/portfolio-api-update
 ```
 
-Then either unset `VITE_CONTACT_API_URL` (the form shows "email me") or set `formEnabled` to `false` in
+Remove `paths: portfolio-api` from family-relay's `families.yaml`, make the settings and install them
+again. Then either unset `VITE_CONTACT_API_URL` (the form shows "email me") or set `formEnabled` to `false` in
 `web/src/content/data/contact.json` (no form at all).

@@ -55,7 +55,7 @@ degrades to a documented "not configured" message without credentials.
 | Variable | Effect when unset |
 |---|---|
 | `VITE_SITE_ORIGIN` | falls back to `https://manrajsingh.ca` in `lib/site.ts` — the production origin, so CI leaves it unset |
-| `VITE_CONTACT_API_URL` | the contact API's base URL (production: the `VITE_CONTACT_API_URL` repository Variable, the home server's Funnel address + `/portfolio-api`). Unset, the form article shows an "email me" notice and `sendMessage` returns `kind: 'unconfigured'` |
+| `VITE_CONTACT_API_URL` | the contact API's base URL (production: the `VITE_CONTACT_API_URL` repository Variable, `https://api.taabish.manrajsingh.ca/portfolio-api`, through the family relay). Unset, the form article shows an "email me" notice and `sendMessage` returns `kind: 'unconfigured'` |
 | `VITE_CONTACT_FAKE=true` | resolves a send locally after 700 ms without sending mail; a message starting with `fail` simulates a provider error |
 
 Every `VITE_`-prefixed variable is inlined into the client bundle and is **public**, so none may be a secret.

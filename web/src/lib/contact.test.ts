@@ -352,7 +352,7 @@ describe('sendMessage', () => {
 
     it('quotes the status for any other refusal, JSON or not', async () => {
       configure()
-      // 502 as JSON is the server's "Gmail refused"; 502 as HTML is Funnel's
+      // 502 as JSON is the server's "Gmail refused"; 502 as HTML is the relay's
       // "nothing is listening on that port".
       for (const response of [reply(502, { error: 'send_failed' }), reply(502, '<html>Bad Gateway</html>')]) {
         fetchMock.mockResolvedValueOnce(response)
@@ -400,7 +400,7 @@ describe('checkContactAvailable', () => {
   })
 
   it.each([
-    ['a 502 from Funnel (nothing listening)', () => fetchMock.mockResolvedValue(reply(502, 'Bad Gateway'))],
+    ['a 502 from the relay (nothing listening)', () => fetchMock.mockResolvedValue(reply(502, 'Bad Gateway'))],
     ['a failed request (Mac asleep, CORS refused)', () => fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))],
   ])('answers `offline` for %s', async (_label, arrange) => {
     configure()

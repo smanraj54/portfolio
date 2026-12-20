@@ -41,7 +41,7 @@ not here.
 > A private photo and video journal for a child's early years. The React site runs on AWS, while the photos, the database and the AI models stay on a computer at home. Permissions are enforced on every path, including the AI.
 
 **Long description (case study, about 120 words)**
-> Taabish Memories is a photo and video journal for recording a child's life and sharing chosen moments with family. The static React frontend is served from S3 and CloudFront. The API, SQLite database, media archive and AI models run on a Mac at home, reached through Tailscale Funnel, so family photos never pass through a cloud provider. Visitors sign in with Google. Three visibility levels for each memory and seven user roles decide who sees what, and the server enforces those rules on feeds, search, signed media links, AI retrieval and face data. Uploads from a phone are resumable and verified end to end. Local models describe photos for search, find similar memories and answer questions with cited sources.
+> Taabish Memories is a photo and video journal for recording a child's life and sharing chosen moments with family. The static React frontend is served from S3 and CloudFront. The API, SQLite database, media archive and AI models run on a Mac at home, reached through a WireGuard relay that passes the encrypted connection through unread, so family photos never pass through a cloud provider. Visitors sign in with Google. Three visibility levels for each memory and seven user roles decide who sees what, and the server enforces those rules on feeds, search, signed media links, AI retrieval and face data. Uploads from a phone are resumable and verified end to end. Local models describe photos for search, find similar memories and answer questions with cited sources.
 
 **Highlights (pick 3–6)**
 - **Split deployment.** AWS serves only the application files. A home server owns the media, metadata and AI inference, and the home machine has no open inbound ports.
@@ -53,7 +53,7 @@ not here.
 - **A themed, mobile-first UI.** It has four themes, two of them seasonal: Autumn with falling leaves drawn on a canvas, and Winter with snow and a snow globe you can drag or shake with your phone. Each theme has light, dark and automatic modes, and the UI is built for keyboard and screen-reader use.
 
 **Tech tags** (use the most relevant 8–12 if space is short)
-TypeScript · React 19 · Vite · Tailwind CSS v4 · TanStack Query · Hono · Node.js 24 · SQLite · sqlite-vec · sharp · ffmpeg · WebRTC · Ollama · ONNX Runtime · AWS CDK · S3 · CloudFront · Route 53 · Tailscale Funnel · GitHub Actions · Vitest · Google Sign-In
+TypeScript · React 19 · Vite · Tailwind CSS v4 · TanStack Query · Hono · Node.js 24 · SQLite · sqlite-vec · sharp · ffmpeg · WebRTC · Ollama · ONNX Runtime · AWS CDK · S3 · CloudFront · Route 53 · WireGuard · HAProxy · Caddy · GitHub Actions · Vitest · Google Sign-In
 
 **Link label**: "Visit live site" (or the site's existing equivalent)
 

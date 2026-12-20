@@ -8,7 +8,7 @@
 # Needs, already in place (deploy/mac/README.md says how):
 #   - ~/.config/portfolio/api.env           the server's settings, chmod 600
 #   - /opt/homebrew/opt/node@24/bin/node    brew install node@24
-#   - the Funnel path                       tailscale funnel --bg --set-path /portfolio-api http://127.0.0.1:4100
+#   - the relay path                        family-relay's paths: portfolio-api: 4100 (README, section 2)
 #
 # Does:
 #   1. clones the repository into ~/portfolio-server (the server's own checkout)
@@ -71,10 +71,10 @@ for _ in $(seq 1 30); do
   if curl -fsS --max-time 3 http://127.0.0.1:4100/health > /dev/null 2>&1; then
     echo "up."
     grep -E '"event":"(server.start|mail.ready|mail.login_failed)"' "$HOME/Library/Logs/portfolio-api.log" | tail -2
-    if ! tailscale funnel status 2> /dev/null | grep -q '/portfolio-api'; then
+    if ! curl -fsS --max-time 5 https://api.taabish.manrajsingh.ca/portfolio-api/health > /dev/null 2>&1; then
       echo
-      echo "Note: Funnel has no /portfolio-api path yet. Add it with:"
-      echo "  tailscale funnel --bg --set-path /portfolio-api http://127.0.0.1:4100"
+      echo "Note: https://api.taabish.manrajsingh.ca/portfolio-api/health doesn't answer yet."
+      echo "  The relay path is set up in deploy/mac/README.md, section 2."
     fi
     exit 0
   fi

@@ -32,7 +32,7 @@ import data from './data/contact.json'
  * Whether the "Send a message" form is rendered.
  *
  * `true`: the portfolio API on the home server (`api/`, reached through
- * Tailscale Funnel) receives submissions and sends them to Gmail. When that
+ * the family relay) receives submissions and sends them to Gmail. When that
  * server cannot be reached, the form article shows an "email me" notice in the
  * form's place on its own (ArticleContactForm), so this flag does not need to
  * follow the Mac's sleep schedule.
