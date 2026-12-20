@@ -5,7 +5,8 @@
  *     ~/portfolio-server/api/src/server.ts
  *
  * Node 24 strips the types itself; there is no build step. It binds loopback
- * only: Tailscale Funnel is the one way in from the internet.
+ * only: the family relay, through Caddy on this Mac, is the one way in from the
+ * internet.
  */
 import { serve } from '@hono/node-server'
 import { createApp } from './app.ts'

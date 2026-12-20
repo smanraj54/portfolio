@@ -691,7 +691,7 @@ describe('<ArticleContactForm> when the home server is unreachable', () => {
     expectNotice()
   })
 
-  it('does the same for a 502, which is Funnel saying nothing is listening', async () => {
+  it('does the same for a 502, which is the relay saying nothing is listening', async () => {
     health = () => Promise.resolve(reply(502))
     await renderForm()
     expectNotice()

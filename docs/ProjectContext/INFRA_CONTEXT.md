@@ -380,7 +380,8 @@ Nothing here is broken; all of it is unbuilt or deliberately deferred.
 **Three empty stacks.** `DataStack` is instantiated but cannot deploy: CloudFormation rejects a template with
 an empty `Resources` section, which is why it is absent from the account (§1).
 `ApiStack` and `SyncStack` are not instantiated. **The contact API does not use `ApiStack`**: since
-2026-11-30 it runs on the home MacBook behind Tailscale Funnel (`API_CONTEXT.md`), so AWS holds no backend.
+2026-11-30 it runs on the home MacBook, behind the family relay since 2026-12-20 (Tailscale Funnel before;
+`API_CONTEXT.md`), so AWS holds no backend.
 `ApiStack`'s comment still records the constraint for anything that does land on AWS later: add a
 **behaviour** to `WebStack`'s distribution rather than a second distribution.
 

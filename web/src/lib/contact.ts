@@ -2,7 +2,7 @@
  * Contact form transport (§6.5).
  *
  * Messages go to the portfolio API on the home server (`api/`), reached through
- * Tailscale Funnel at VITE_CONTACT_API_URL. That server sends them to Gmail.
+ * the family relay at VITE_CONTACT_API_URL. That server sends them to Gmail.
  * The component above this file knows nothing about where a message goes; it
  * calls `sendMessage`, and `checkContactAvailable` to decide whether to show
  * the form at all. See docs/DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md.
@@ -176,14 +176,14 @@ const FAKE_LATENCY_MS = 700
 
 /**
  * `online`: the home server answered `/health`. `offline`: it did not — the Mac
- * is asleep, off Wi-Fi, or the process is down (Funnel answers 502 then).
+ * is asleep, off Wi-Fi, or the process is down (the relay or Caddy answers 502 or 503 then).
  * `unconfigured`: this build has no server address at all.
  */
 export type ContactAvailability = 'online' | 'offline' | 'unconfigured'
 
 /**
  * Long enough for a phone on a poor connection to reach the house through
- * Funnel (a few hundred ms in practice), short enough that a visitor who came to
+ * the relay (a few hundred ms in practice), short enough that a visitor who came to
  * write is shown the email address before they have started.
  */
 export const HEALTH_TIMEOUT_MS = 5_000

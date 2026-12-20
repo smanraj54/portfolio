@@ -47,9 +47,10 @@ export class WindowLimiter {
 /**
  * Who is asking, for counting purposes.
  *
- * Behind Tailscale Funnel the server only ever sees loopback, and Funnel sets
- * `X-Forwarded-For` to the real client address, replacing whatever the client
- * sent (checked on this machine with a forged header). The LAST entry is taken
+ * Behind the family relay the server only ever sees loopback, and the Mac's
+ * Caddy sets `X-Forwarded-For` to the visitor's address (which the relay hands
+ * it by PROXY protocol), replacing whatever the client sent (checked with a
+ * forged header on 20 December 2026). The LAST entry is taken
  * anyway, which is the right one for any single trusted proxy that appends
  * instead. With no header at all everyone shares one bucket, which is the safe
  * direction to fail.

@@ -6,7 +6,7 @@ import { Construct } from 'constructs';
  * Empty. Intended to hold the Lambda side of the app (see PROJECT_CONTEXT §4).
  *
  * The contact form does NOT live here: since 2026-11-30 it is served by `api/`
- * on the home MacBook behind Tailscale Funnel (docs/ProjectContext/API_CONTEXT.md).
+ * on the home MacBook behind the family relay (docs/ProjectContext/API_CONTEXT.md).
  * This stack remains for anything that does land on AWS later, such as the
  * Phase 2 chat.
  *

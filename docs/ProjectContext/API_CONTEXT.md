@@ -8,7 +8,9 @@ browser is, and the constraints any change here has to keep. Companions:
 **Operating it:** [`deploy/mac/README.md`](../../deploy/mac/README.md).
 
 **Last verified:** 2026-11-30, by running `npm -w api run typecheck`, `npm -w api test` (57 tests), the
-server on Node 22 and 24, and one real message through Funnel to Gmail.
+server on Node 22 and 24, and one real message through Funnel to Gmail. On 2026-12-20 it moved from
+Tailscale Funnel to the family relay; the path and the forwarded address were checked against a copy of
+the Mac's Caddy routing.
 
 > **History.** Until 2026-11-30 this workspace was empty and this document described a planned Lambda +
 > SES backend behind a CloudFront `/api/*` behaviour. That was never built. The backend now runs on the
@@ -19,11 +21,14 @@ server on Node 22 and 24, and one real message through Funnel to Gmail.
 ## 1. What it is
 
 A small Node program that answers the contact form. It runs on the home MacBook and is reached through
-Tailscale Funnel:
+the family relay (`~/workspace/family-relay`), under a path of Taabish Memories' address:
 
 ```
-https://taabish-home.tailfc6a73.ts.net/portfolio-api/…  ──Funnel strips the prefix──►  127.0.0.1:4100
+https://api.taabish.manrajsingh.ca/portfolio-api/…  ──relay1 ─ WireGuard ─ Caddy on the Mac strips the prefix──►  127.0.0.1:4100
 ```
+
+The path comes from `paths: portfolio-api: 4100` on family `taabish` in family-relay's `families.yaml`.
+Until 2026-12-20 Tailscale Funnel published it at `https://taabish-home.<tailnet>.ts.net/portfolio-api`.
 
 ```
 api/
@@ -93,8 +98,9 @@ timer is worse than nothing). The defences are here, where a visitor cannot read
 
 - **Origin check** on `POST /contact`. It stops other web pages from using their visitors' browsers to
   post. `curl` can forge it.
-- **5 sent messages per client per rolling hour.** The client is the last `X-Forwarded-For` entry. Funnel
-  overwrites that header with the real address (checked with a forged header), so it can be trusted here.
+- **5 sent messages per client per rolling hour.** The client is the last `X-Forwarded-For` entry. The Mac's
+  Caddy overwrites that header with the visitor's address, which the relay passes it by PROXY protocol
+  (checked with a forged header), so it can be trusted here.
 - **30 sent messages per rolling day in total.** It protects the Gmail account, which is shared with
   Taabish, from a spoofing botnet.
 - **Only valid messages count.** A rejected one costs Gmail nothing.
@@ -110,7 +116,7 @@ or `api/.env` locally.
 | Variable | Default | Notes |
 |---|---|---|
 | `MODE` | dev | `server` requires `SMTP_USER`, `SMTP_PASSWORD` and `CORS_ORIGINS`, or exits |
-| `HOST` / `PORT` | `127.0.0.1` / `4100` | Loopback only; Funnel is the way in |
+| `HOST` / `PORT` | `127.0.0.1` / `4100` | Loopback only; the relay, through Caddy, is the way in |
 | `CORS_ORIGINS` | localhost:5173 pair (dev) | Comma-separated, trailing slashes dropped |
 | `SMTP_USER` / `SMTP_PASSWORD` | — | Gmail + app password. **Shared with Taabish** (`manrajdocs54@gmail.com`) |
 | `SMTP_HOST` / `SMTP_PORT` | `smtp.gmail.com` / `465` | |
@@ -130,10 +136,11 @@ refuses.
 
 ## 6. Known gaps
 
-- **One machine.** Lid closed or Wi-Fi gone, and there is no form; the site shows an "email me" link.
+- **One machine.** Lid closed, Wi-Fi gone or the relay down, and there is no form; the site shows an
+  "email me" link.
 - **Delivery lags by up to 15 minutes** and only runs while the Mac is awake. There is no GitHub runner.
 - **The app password is shared with Taabish.** Revoking it breaks both sites' mail.
 - **The two Bedrock clients in `package.json` are unused.** They were scaffolded for the planned RAG chat
   (`PROJECT_CONTEXT.md` §7). Where that runs is undecided.
-- **The address says "taabish-home".** It is the Funnel hostname of the machine both sites share.
+- **The address says "taabish".** It is Taabish Memories' relay address; this API is a path on it.
 - **WhatsApp** is planned, not built. See the plan's §8.

@@ -10,7 +10,7 @@ interface ImportMetaEnv {
 
   /**
    * The portfolio API on the home server, e.g.
-   * https://<machine>.<tailnet>.ts.net/portfolio-api — no trailing slash needed.
+   * https://api.taabish.manrajsingh.ca/portfolio-api — no trailing slash needed.
    * Unset, the contact form shows the "email me" notice instead.
    */
   readonly VITE_CONTACT_API_URL?: string

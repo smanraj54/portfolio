@@ -1,7 +1,7 @@
 /**
  * The HTTP surface: `GET /health` and `POST /contact`.
  *
- * Funnel mounts this at https://taabish-home.<tailnet>.ts.net/portfolio-api
+ * The family relay's Caddy mounts this at https://api.taabish.manrajsingh.ca/portfolio-api
  * and strips that prefix before forwarding, so the routes here are the bare
  * paths. See docs/DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md §3 for the
  * response table the frontend maps onto its ContactError union.
@@ -57,7 +57,7 @@ export function createApp({ config, mailer, log, now = Date.now }: AppDeps): Hon
       origin: [...allowed],
       allowMethods: ['GET', 'POST'],
       allowHeaders: ['Content-Type'],
-      // Saves the preflight round-trip through Funnel on a retry.
+      // Saves the preflight round-trip through the relay on a retry.
       maxAge: 600,
     }),
   )

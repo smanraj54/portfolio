@@ -87,8 +87,7 @@ jobs:
         env:
           # Every VITE_ value is inlined into the public bundle, so this belongs
           # in a repository Variable, not a Secret. It is the home server's
-          # Funnel address plus /portfolio-api; kept out of source because the
-          # repository is public. If unset the contact form shows its "email me"
+          # relay address plus /portfolio-api. If unset the contact form shows its "email me"
           # notice instead and the build still passes.
           VITE_CONTACT_API_URL: ${{ vars.VITE_CONTACT_API_URL }}
           # VITE_SITE_ORIGIN is intentionally not set: the source default in

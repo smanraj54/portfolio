@@ -4,7 +4,7 @@
 real résumé content, both themes, a working contact form. `web` passes `tsc -b && vite build`, `eslint` and
 455 tests. `api/` and `infra/` are still stubs.
 
-**Update (2026-11-30):** `api/` now exists and runs on the home MacBook behind Tailscale Funnel, not on AWS —
+**Update (2026-11-30):** `api/` now exists and runs on the home MacBook behind Tailscale Funnel (the family relay since 2026-12-20), not on AWS —
 the contact form posts to it and it sends to Gmail. See [`API_CONTEXT.md`](./API_CONTEXT.md) and
 [`CONTACT_HOME_SERVER_PLAN.md`](../DevelopmentPlans/CONTACT_HOME_SERVER_PLAN.md). Where this document says
 "Lambda" for the contact endpoint, that plan replaces it.
@@ -197,8 +197,9 @@ see [`INFRA_CONTEXT.md`](./INFRA_CONTEXT.md) §1). Infra deploys stay manual; co
 - `CicdStack` holds the **GitHub OIDC provider and deploy role**, deliberately separate from `WebStack`: the
   provider is an account-level singleton that must outlive any one site stack. There are no AWS access keys in
   this repo — the workflow assumes a role scoped to this repository's immutable ids on `refs/heads/main`.
-- `api` → **the home MacBook**, not AWS: `127.0.0.1:4100`, published by Tailscale Funnel as
-  `https://taabish-home.tailfc6a73.ts.net/portfolio-api`, the same way Taabish Memories' backend is. Nothing in
+- `api` → **the home MacBook**, not AWS: `127.0.0.1:4100`, published through the family relay as
+  `https://api.taabish.manrajsingh.ca/portfolio-api`, a path on Taabish Memories' backend address
+  (Tailscale Funnel until 2026-12-20). Nothing in
   `infra/` serves it. See [`API_CONTEXT.md`](./API_CONTEXT.md).
 - RAG retrieval → **Amazon Bedrock** (both Bedrock Runtime and Bedrock Agent Runtime SDKs are already
   dependencies), with `api/src/sync/` intended to push `knowledge/*.md` into the vector store.
